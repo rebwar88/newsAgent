@@ -1,9 +1,9 @@
 {
-  "run_id": "46227942111",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46227942111",
-  "started_at": "2026-11-29T05:10:23.972511+00:00",
-  "finished_at": "2026-11-29T05:10:38.190320+00:00",
-  "duration_seconds": 14.2,
+  "run_id": "46228313620",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46228313620",
+  "started_at": "2026-11-29T05:15:20.828500+00:00",
+  "finished_at": "2026-11-29T05:15:45.736720+00:00",
+  "duration_seconds": 24.9,
   "exit_code": 0,
   "found": 0,
   "published": 0,
@@ -17,12 +17,12 @@
       "detail": "0 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "blocked",
+      "detail": "Gemini quota exhausted; using safe non-AI fallback."
     },
     "telegram": {
       "status": "unknown",
@@ -33,7 +33,11 @@
       "detail": "Completed run. Processed 0 articles."
     }
   },
-  "issues": [],
+  "issues": [
+    "Gemini quota exhausted; using safe non-AI fallback.",
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n{\"id\":\"gen-1795929331-lp6'",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
+  ],
   "events": [
     {
       "stage": "fetch",
@@ -44,41 +48,31 @@
       "message": "Found 0 new items."
     },
     {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+    },
+    {
+      "stage": "gemini",
+      "message": "Gemini quota exhausted; using safe non-AI fallback."
+    },
+    {
       "stage": "state",
       "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 0 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 0 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nGemini quota exhausted; using safe non-AI fallback.\nNon-AI fallback rejected: insufficient Sorani text or article content.\nTranslation fallback deferred: article exceeds safe translation budget.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "intl:9a310d9b8769cdf58d0a03bc",
       "title": "UN chief condemns Israeli killing of two Doctors Without Borders staff",
       "source": "Al-Monitor",
-      "stage": "waiting_slot",
+      "stage": "blocked_content",
       "method": "translation",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-11-29T04:45:32.275730+00:00",
-      "updated_at": "2026-11-29T05:10:38.141377+00:00",
+      "updated_at": "2026-11-29T05:15:45.683183+00:00",
       "eligible_at": "2026-11-29T05:11:19.729585+00:00",
       "history": [
-        {
-          "stage": "received",
-          "at": "2026-11-29T04:45:32.275730+00:00",
-          "reason": "",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_turn",
-          "at": "2026-11-29T04:45:32.284138+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-11-29T04:45:32.301869+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
         {
           "stage": "processing_openrouter",
           "at": "2026-11-29T04:45:32.311001+00:00",
@@ -215,6 +209,48 @@
           "stage": "waiting_slot",
           "at": "2026-11-29T05:10:38.141377+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+          "method": "translation"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-11-29T05:15:30.926539+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
+        },
+        {
+          "stage": "waiting_gemini",
+          "at": "2026-11-29T05:15:30.933157+00:00",
+          "reason": "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_gemini",
+          "at": "2026-11-29T05:15:30.943332+00:00",
+          "reason": "داواکاری بۆ Gemini نێردراوە",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-11-29T05:15:31.114841+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-11-29T05:15:45.672003+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-11-29T05:15:45.677839+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-11-29T05:15:45.683183+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
           "method": "translation"
         }
       ]
@@ -2767,6 +2803,6 @@
     }
   ],
   "pending_count": 1,
-  "snapshot_at": "2026-11-29T05:10:38.238647+00:00",
-  "gemini_blocked_until": "2026-11-29T05:07:35.543195+00:00"
+  "snapshot_at": "2026-11-29T05:15:45.783131+00:00",
+  "gemini_blocked_until": "2026-11-29T05:45:31.108785+00:00"
 }
