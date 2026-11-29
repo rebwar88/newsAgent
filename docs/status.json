@@ -1,11 +1,11 @@
 {
-  "run_id": "46226506738",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46226506738",
-  "started_at": "2026-11-29T04:50:17.139414+00:00",
-  "finished_at": "2026-11-29T04:50:25.553918+00:00",
-  "duration_seconds": 8.4,
+  "run_id": "46226856997",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46226856997",
+  "started_at": "2026-11-29T04:55:15.463633+00:00",
+  "finished_at": "2026-11-29T04:55:39.136379+00:00",
+  "duration_seconds": 23.7,
   "exit_code": 0,
-  "found": 0,
+  "found": 1,
   "published": 0,
   "stages": {
     "fetch": {
@@ -14,11 +14,11 @@
     },
     "discovery": {
       "status": "ok",
-      "detail": "0 items found"
+      "detail": "1 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
       "status": "unknown",
@@ -33,7 +33,12 @@
       "detail": "Completed run. Processed 0 articles."
     }
   },
-  "issues": [],
+  "issues": [
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n{\"id\":\"gen-1795928122-arkY9QE86V8VSnFozlpE\",\"ob'",
+    "Non-AI fallback rejected: insufficient Sorani text or article content.",
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n{\"id\":\"gen-1795928129-NY2UkK4eqE1f05daipUE\",\"ob'",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
+  ],
   "events": [
     {
       "stage": "fetch",
@@ -41,24 +46,32 @@
     },
     {
       "stage": "discovery",
-      "message": "Found 0 new items."
+      "message": "Found 1 new items."
+    },
+    {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+    },
+    {
+      "stage": "selection",
+      "message": "Processing item from تێلیگرام (@entekhab_ir)..."
     },
     {
       "stage": "state",
       "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 0 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 1 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nTranslation fallback deferred: article exceeds safe translation budget.\nProcessing item from تێلیگرام (@entekhab_ir)...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nDuplicate of an already published story (ڕاگرتنی گەشتە ئاسمانییەکانی ئێران بۆ تورکیا ڕەتکرایەوە 🔹 مەج); skipping.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "intl:9a310d9b8769cdf58d0a03bc",
       "title": "UN chief condemns Israeli killing of two Doctors Without Borders staff",
       "source": "Al-Monitor",
-      "stage": "waiting_slot",
+      "stage": "blocked_content",
       "method": "translation",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-11-29T04:45:32.275730+00:00",
-      "updated_at": "2026-11-29T04:50:25.473384+00:00",
+      "updated_at": "2026-11-29T04:55:29.771301+00:00",
       "eligible_at": "2026-11-29T04:54:12.334427+00:00",
       "history": [
         {
@@ -113,6 +126,36 @@
           "stage": "waiting_slot",
           "at": "2026-11-29T04:50:25.473384+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+          "method": "translation"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-11-29T04:55:22.690082+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-11-29T04:55:22.696909+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-11-29T04:55:29.757272+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-11-29T04:55:29.764199+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-11-29T04:55:29.771301+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
           "method": "translation"
         }
       ]
@@ -2665,6 +2708,6 @@
     }
   ],
   "pending_count": 1,
-  "snapshot_at": "2026-11-29T04:50:25.611234+00:00",
+  "snapshot_at": "2026-11-29T04:55:39.185801+00:00",
   "gemini_blocked_until": "2026-11-29T05:07:35.543195+00:00"
 }
