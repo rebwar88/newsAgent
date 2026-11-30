@@ -1,12 +1,12 @@
 {
-  "run_id": "46341771904",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46341771904",
-  "started_at": "2026-11-30T02:35:15.628992+00:00",
-  "finished_at": "2026-11-30T02:35:32.615769+00:00",
-  "duration_seconds": 17.0,
+  "run_id": "46342282977",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46342282977",
+  "started_at": "2026-11-30T02:40:17.906198+00:00",
+  "finished_at": "2026-11-30T02:41:53.389203+00:00",
+  "duration_seconds": 95.5,
   "exit_code": 0,
-  "found": 1,
-  "published": 0,
+  "found": 0,
+  "published": 1,
   "stages": {
     "fetch": {
       "status": "ok",
@@ -14,26 +14,29 @@
     },
     "discovery": {
       "status": "ok",
-      "detail": "1 items found"
+      "detail": "0 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
       "status": "unknown",
       "detail": "No event recorded"
     },
     "telegram": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Telegram confirmed publication"
     },
     "state": {
       "status": "ok",
-      "detail": "Completed run. Processed 0 articles."
+      "detail": "Completed run. Processed 1 articles."
     }
   },
-  "issues": [],
+  "issues": [
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n  '",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
+  ],
   "events": [
     {
       "stage": "fetch",
@@ -41,24 +44,33 @@
     },
     {
       "stage": "discovery",
-      "message": "Found 1 new items."
+      "message": "Found 0 new items."
+    },
+    {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+    },
+    {
+      "stage": "telegram",
+      "message": "Successfully published!"
     },
     {
       "stage": "state",
-      "message": "Completed run. Processed 0 articles."
+      "message": "Completed run. Processed 1 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 1 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
-  "articles": [
+  "log": "Checking for new articles...\nFound 0 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nSuccessfully published!\nCompleted run. Processed 1 articles.",
+  "articles": [],
+  "recent_articles": [
     {
       "id": "intl:df392d4731702adc38935cc4",
-      "title": "Israel approves 'pilot' deployment of Gaza stabilisation force",
-      "source": "Al-Monitor",
-      "stage": "waiting_slot",
-      "method": "undecided",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "title": "ئیسرائیل ڕۆژی یەکشەممە ڕایگەیاند کە ڕێگەی بە جێگیرکردنی \"فڕۆکەوانی سەرەتایی\" داوە بۆ جێگیرکردنی هێزێکی",
+      "source": "سایتی - Al-Monitor",
+      "stage": "published",
+      "method": "translation",
+      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
       "received_at": "2026-11-30T02:35:32.515392+00:00",
-      "updated_at": "2026-11-30T02:35:32.543937+00:00",
+      "updated_at": "2026-11-30T02:41:50.929034+00:00",
       "eligible_at": "2026-11-30T02:35:47.378502+00:00",
       "history": [
         {
@@ -84,11 +96,51 @@
           "at": "2026-11-30T02:35:32.543937+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
           "method": "undecided"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-11-30T02:40:29.541296+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "undecided"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-11-30T02:40:29.548576+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-11-30T02:41:46.077381+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-11-30T02:41:46.084157+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "ready",
+          "at": "2026-11-30T02:41:50.045280+00:00",
+          "reason": "دەق ئامادەی ناردنە",
+          "method": "translation"
+        },
+        {
+          "stage": "sending",
+          "at": "2026-11-30T02:41:50.051619+00:00",
+          "reason": "ناردن بۆ تێلیگرام",
+          "method": "translation"
+        },
+        {
+          "stage": "published",
+          "at": "2026-11-30T02:41:50.929034+00:00",
+          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+          "method": "translation"
         }
       ]
-    }
-  ],
-  "recent_articles": [
+    },
     {
       "id": "intl:c1f7b80f335481ff9d0b8392",
       "title": "دۆناڵد ترەمپ، سەرۆکی ئەمریکا، دوای ڕاپۆرتێکی واشنتۆن پۆست ڕایگەیاند، ئێران دەیتوانی دەستی بگات بە",
@@ -2553,76 +2605,9 @@
           "method": "translation"
         }
       ]
-    },
-    {
-      "id": "58a365fd65cbadd7c95a430dfc2876ce",
-      "title": "”بەرگری شارستانی هەولێر” بە لیستێک ئەو شەقام و شوێنانەی دەستنیشان کردووە وەک هێڵی سوور کە مەترسی لافاویان لەسە",
-      "source": "تلگرامی - بەپەلە|Breaking News",
-      "stage": "published",
-      "method": "source",
-      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-      "received_at": "2026-11-29T20:55:32.607886+00:00",
-      "updated_at": "2026-11-29T20:57:31.062877+00:00",
-      "eligible_at": "2026-11-29T20:57:26.845873+00:00",
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-11-29T20:55:32.607886+00:00",
-          "reason": "",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_turn",
-          "at": "2026-11-29T20:55:32.614542+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-11-29T20:55:32.628074+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_slot",
-          "at": "2026-11-29T20:55:32.634872+00:00",
-          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
-          "method": "undecided"
-        },
-        {
-          "stage": "processing_openrouter",
-          "at": "2026-11-29T20:57:26.870184+00:00",
-          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
-          "method": "openrouter"
-        },
-        {
-          "stage": "formatting_source",
-          "at": "2026-11-29T20:57:27.110668+00:00",
-          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
-          "method": "source"
-        },
-        {
-          "stage": "ready",
-          "at": "2026-11-29T20:57:27.119061+00:00",
-          "reason": "دەق ئامادەی ناردنە",
-          "method": "source"
-        },
-        {
-          "stage": "sending",
-          "at": "2026-11-29T20:57:27.125797+00:00",
-          "reason": "ناردن بۆ تێلیگرام",
-          "method": "source"
-        },
-        {
-          "stage": "published",
-          "at": "2026-11-29T20:57:31.062877+00:00",
-          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-          "method": "source"
-        }
-      ]
     }
   ],
-  "pending_count": 1,
-  "snapshot_at": "2026-11-30T02:35:32.672534+00:00",
+  "pending_count": 0,
+  "snapshot_at": "2026-11-30T02:41:53.443890+00:00",
   "gemini_blocked_until": "2026-11-30T02:50:31.075217+00:00"
 }
