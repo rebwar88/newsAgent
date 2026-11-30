@@ -1,9 +1,9 @@
 {
-  "run_id": "46331238300",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46331238300",
-  "started_at": "2026-11-30T00:50:16.568698+00:00",
-  "finished_at": "2026-11-30T00:50:25.424032+00:00",
-  "duration_seconds": 8.9,
+  "run_id": "46331726026",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46331726026",
+  "started_at": "2026-11-30T00:55:15.289421+00:00",
+  "finished_at": "2026-11-30T00:55:55.922332+00:00",
+  "duration_seconds": 40.6,
   "exit_code": 0,
   "found": 0,
   "published": 0,
@@ -17,8 +17,8 @@
       "detail": "0 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
       "status": "unknown",
@@ -33,7 +33,10 @@
       "detail": "Completed run. Processed 0 articles."
     }
   },
-  "issues": [],
+  "issues": [
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n  '",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
+  ],
   "events": [
     {
       "stage": "fetch",
@@ -44,21 +47,25 @@
       "message": "Found 0 new items."
     },
     {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+    },
+    {
       "stage": "state",
       "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 0 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 0 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nTranslation fallback deferred: article exceeds safe translation budget.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "intl:12ea82e007b604bf686eb49f",
       "title": "Israel approves pilot entry of foreign force in Gaza for ‘disarming Hamas’",
       "source": "Al Jazeera English",
-      "stage": "waiting_slot",
-      "method": "undecided",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "stage": "blocked_content",
+      "method": "translation",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-11-30T00:45:42.108434+00:00",
-      "updated_at": "2026-11-30T00:50:25.369468+00:00",
+      "updated_at": "2026-11-30T00:55:55.872539+00:00",
       "eligible_at": "2026-11-30T00:50:59.882707+00:00",
       "history": [
         {
@@ -96,6 +103,36 @@
           "at": "2026-11-30T00:50:25.369468+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
           "method": "undecided"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-11-30T00:55:24.016191+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "undecided"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-11-30T00:55:24.021584+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-11-30T00:55:55.862687+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-11-30T00:55:55.867875+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-11-30T00:55:55.872539+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
+          "method": "translation"
         }
       ]
     }
@@ -2881,6 +2918,6 @@
     }
   ],
   "pending_count": 1,
-  "snapshot_at": "2026-11-30T00:50:25.473713+00:00",
+  "snapshot_at": "2026-11-30T00:55:55.965050+00:00",
   "gemini_blocked_until": "2026-11-30T01:15:42.300617+00:00"
 }
