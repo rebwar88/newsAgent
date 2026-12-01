@@ -1,11 +1,11 @@
 {
-  "run_id": "46546387258",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46546387258",
-  "started_at": "2026-12-01T00:35:23.444839+00:00",
-  "finished_at": "2026-12-01T00:35:53.613840+00:00",
-  "duration_seconds": 30.2,
+  "run_id": "46547063288",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46547063288",
+  "started_at": "2026-12-01T00:40:25.055087+00:00",
+  "finished_at": "2026-12-01T00:40:43.775306+00:00",
+  "duration_seconds": 18.7,
   "exit_code": 0,
-  "found": 1,
+  "found": 0,
   "published": 0,
   "stages": {
     "fetch": {
@@ -14,15 +14,15 @@
     },
     "discovery": {
       "status": "ok",
-      "detail": "1 items found"
+      "detail": "0 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "blocked",
+      "detail": "Gemini quota exhausted; using safe non-AI fallback."
     },
     "telegram": {
       "status": "unknown",
@@ -33,7 +33,11 @@
       "detail": "Completed run. Processed 0 articles."
     }
   },
-  "issues": [],
+  "issues": [
+    "Gemini quota exhausted; using safe non-AI fallback.",
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n{\"id\":\"gen-1796085637-6QoN1qlH9zQANhbOmet9\",\"ob'",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
+  ],
   "events": [
     {
       "stage": "fetch",
@@ -41,24 +45,32 @@
     },
     {
       "stage": "discovery",
-      "message": "Found 1 new items."
+      "message": "Found 0 new items."
+    },
+    {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+    },
+    {
+      "stage": "gemini",
+      "message": "Gemini quota exhausted; using safe non-AI fallback."
     },
     {
       "stage": "state",
       "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 1 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 0 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nGemini quota exhausted; using safe non-AI fallback.\nNon-AI fallback rejected: insufficient Sorani text or article content.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "intl:774ae44e5a9eec49c01d01dc",
       "title": "Syrian Kurdish leader Kobane: 'Kurds were not asked to fight Hezbollah'",
       "source": "Al-Monitor",
-      "stage": "waiting_slot",
+      "stage": "blocked_content",
       "method": "translation",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-12-01T00:25:21.672545+00:00",
-      "updated_at": "2026-12-01T00:35:53.553720+00:00",
+      "updated_at": "2026-12-01T00:40:43.717166+00:00",
       "eligible_at": "2026-12-01T00:37:20.378452+00:00",
       "history": [
         {
@@ -143,6 +155,48 @@
           "stage": "waiting_slot",
           "at": "2026-12-01T00:35:53.553720+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+          "method": "translation"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-01T00:40:35.355950+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
+        },
+        {
+          "stage": "waiting_gemini",
+          "at": "2026-12-01T00:40:35.363151+00:00",
+          "reason": "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_gemini",
+          "at": "2026-12-01T00:40:35.374737+00:00",
+          "reason": "داواکاری بۆ Gemini نێردراوە",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-01T00:40:35.546237+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-01T00:40:43.704721+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-01T00:40:43.711252+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-12-01T00:40:43.717166+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
           "method": "translation"
         }
       ]
@@ -3619,6 +3673,6 @@
     }
   ],
   "pending_count": 1,
-  "snapshot_at": "2026-12-01T00:35:53.664024+00:00",
-  "gemini_blocked_until": "2026-12-01T00:35:34.745334+00:00"
+  "snapshot_at": "2026-12-01T00:40:43.824928+00:00",
+  "gemini_blocked_until": "2026-12-01T01:10:35.539146+00:00"
 }
