@@ -1,12 +1,12 @@
 {
-  "run_id": "46805455038",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46805455038",
-  "started_at": "2026-12-02T03:50:15.798251+00:00",
-  "finished_at": "2026-12-02T03:50:27.010529+00:00",
-  "duration_seconds": 11.2,
+  "run_id": "46806057352",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46806057352",
+  "started_at": "2026-12-02T03:55:19.711537+00:00",
+  "finished_at": "2026-12-02T03:55:39.289995+00:00",
+  "duration_seconds": 19.6,
   "exit_code": 0,
   "found": 1,
-  "published": 0,
+  "published": 1,
   "stages": {
     "fetch": {
       "status": "ok",
@@ -17,20 +17,20 @@
       "detail": "1 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
       "status": "unknown",
       "detail": "No event recorded"
     },
     "telegram": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Telegram confirmed publication"
     },
     "state": {
       "status": "ok",
-      "detail": "Completed run. Processed 0 articles."
+      "detail": "Completed run. Processed 1 articles."
     }
   },
   "issues": [],
@@ -44,21 +44,30 @@
       "message": "Found 1 new items."
     },
     {
+      "stage": "selection",
+      "message": "Processing item from تێلیگرام (@entekhab_ir)..."
+    },
+    {
+      "stage": "telegram",
+      "message": "Successfully published!"
+    },
+    {
       "stage": "state",
-      "message": "Completed run. Processed 0 articles."
+      "message": "Completed run. Processed 1 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 1 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
-  "articles": [
+  "log": "Checking for new articles...\nFound 1 new items.\nProcessing item from تێلیگرام (@entekhab_ir)...\nSuccessfully published!\nCompleted run. Processed 1 articles.",
+  "articles": [],
+  "recent_articles": [
     {
       "id": "90e08ca2bf30070bda5ec26175cecc2d",
-      "title": "وارن بافت در ۹۶ سالگی درگذشت/انتخاب",
-      "source": "پایگاه خبری انتخاب",
-      "stage": "waiting_slot",
-      "method": "translation",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "title": "وارن بێفێت لە تەمەنی ٩٦ ساڵیدا کۆچی دوایی کرد",
+      "source": "تلگرامی - پایگاه خبری انتخاب",
+      "stage": "published",
+      "method": "openrouter",
+      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
       "received_at": "2026-12-02T03:35:36.042254+00:00",
-      "updated_at": "2026-12-02T03:50:26.965147+00:00",
+      "updated_at": "2026-12-02T03:55:36.707992+00:00",
       "eligible_at": "2026-12-02T03:50:50.823340+00:00",
       "history": [
         {
@@ -150,11 +159,39 @@
           "at": "2026-12-02T03:50:26.965147+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
           "method": "translation"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-02T03:55:31.163046+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-02T03:55:31.170975+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "ready",
+          "at": "2026-12-02T03:55:36.242251+00:00",
+          "reason": "دەق ئامادەی ناردنە",
+          "method": "openrouter"
+        },
+        {
+          "stage": "sending",
+          "at": "2026-12-02T03:55:36.249733+00:00",
+          "reason": "ناردن بۆ تێلیگرام",
+          "method": "openrouter"
+        },
+        {
+          "stage": "published",
+          "at": "2026-12-02T03:55:36.707992+00:00",
+          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+          "method": "openrouter"
         }
       ]
-    }
-  ],
-  "recent_articles": [
+    },
     {
       "id": "6b68b324cedafea1d7a395173e05eb64",
       "title": "ڕۆژنامەی وۆڵ ستریت جۆرناڵ: سەرەڕای گەمارۆی ئەمریکا، ئێران بەردەوامە لە هەناردەکردنی نەوت، گاز و",
@@ -2175,76 +2212,9 @@
           "method": "translation"
         }
       ]
-    },
-    {
-      "id": "intl:7996c9aa1d42ab4a652427ec",
-      "title": "کۆنفڕانسێکی تایبەت بوو بە بەشداری ژنان لە کۆمەڵگای ئێراندا. بەڵام کاتێک پێشەشکیان باسی ئایندەی",
-      "source": "سایتی - Iran International English",
-      "stage": "published",
-      "method": "translation",
-      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-      "received_at": "2026-12-01T22:25:38.070748+00:00",
-      "updated_at": "2026-12-01T22:25:40.364614+00:00",
-      "eligible_at": null,
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-12-01T22:25:38.070748+00:00",
-          "reason": "",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_turn",
-          "at": "2026-12-01T22:25:38.079372+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-12-01T22:25:38.518232+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
-        {
-          "stage": "processing_openrouter",
-          "at": "2026-12-01T22:25:38.527400+00:00",
-          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
-          "method": "openrouter"
-        },
-        {
-          "stage": "formatting_source",
-          "at": "2026-12-01T22:25:38.660409+00:00",
-          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
-          "method": "source"
-        },
-        {
-          "stage": "translating",
-          "at": "2026-12-01T22:25:38.669323+00:00",
-          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
-          "method": "translation"
-        },
-        {
-          "stage": "ready",
-          "at": "2026-12-01T22:25:39.892375+00:00",
-          "reason": "دەق ئامادەی ناردنە",
-          "method": "translation"
-        },
-        {
-          "stage": "sending",
-          "at": "2026-12-01T22:25:39.901039+00:00",
-          "reason": "ناردن بۆ تێلیگرام",
-          "method": "translation"
-        },
-        {
-          "stage": "published",
-          "at": "2026-12-01T22:25:40.364614+00:00",
-          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-          "method": "translation"
-        }
-      ]
     }
   ],
-  "pending_count": 1,
-  "snapshot_at": "2026-12-02T03:50:27.053584+00:00",
+  "pending_count": 0,
+  "snapshot_at": "2026-12-02T03:55:39.347142+00:00",
   "gemini_blocked_until": "2026-12-02T04:10:31.198366+00:00"
 }
