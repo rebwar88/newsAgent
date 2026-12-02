@@ -1,9 +1,9 @@
 {
-  "run_id": "46803621620",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46803621620",
-  "started_at": "2026-12-02T03:35:22.769389+00:00",
-  "finished_at": "2026-12-02T03:35:36.124051+00:00",
-  "duration_seconds": 13.4,
+  "run_id": "46804237420",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/46804237420",
+  "started_at": "2026-12-02T03:40:20.124439+00:00",
+  "finished_at": "2026-12-02T03:41:28.999256+00:00",
+  "duration_seconds": 68.9,
   "exit_code": 0,
   "found": 1,
   "published": 0,
@@ -17,12 +17,12 @@
       "detail": "1 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "blocked",
+      "detail": "Gemini quota exhausted; using safe non-AI fallback."
     },
     "telegram": {
       "status": "unknown",
@@ -33,7 +33,11 @@
       "detail": "Completed run. Processed 0 articles."
     }
   },
-  "issues": [],
+  "issues": [
+    "Gemini quota exhausted; using safe non-AI fallback.",
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n  '",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
+  ],
   "events": [
     {
       "stage": "fetch",
@@ -44,21 +48,29 @@
       "message": "Found 1 new items."
     },
     {
+      "stage": "selection",
+      "message": "Processing item from تێلیگرام (@entekhab_ir)..."
+    },
+    {
+      "stage": "gemini",
+      "message": "Gemini quota exhausted; using safe non-AI fallback."
+    },
+    {
       "stage": "state",
       "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 1 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 1 new items.\nProcessing item from تێلیگرام (@entekhab_ir)...\nGemini quota exhausted; using safe non-AI fallback.\nNon-AI fallback rejected: insufficient Sorani text or article content.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "90e08ca2bf30070bda5ec26175cecc2d",
       "title": "وارن بافت در ۹۶ سالگی درگذشت/انتخاب",
       "source": "پایگاه خبری انتخاب",
-      "stage": "waiting_slot",
-      "method": "undecided",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "stage": "blocked_content",
+      "method": "translation",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-12-02T03:35:36.042254+00:00",
-      "updated_at": "2026-12-02T03:35:36.062099+00:00",
+      "updated_at": "2026-12-02T03:41:28.937525+00:00",
       "eligible_at": "2026-12-02T03:36:49.205587+00:00",
       "history": [
         {
@@ -84,6 +96,48 @@
           "at": "2026-12-02T03:35:36.062099+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
           "method": "undecided"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-02T03:40:30.940272+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "undecided"
+        },
+        {
+          "stage": "waiting_gemini",
+          "at": "2026-12-02T03:40:30.948301+00:00",
+          "reason": "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_gemini",
+          "at": "2026-12-02T03:40:30.962507+00:00",
+          "reason": "داواکاری بۆ Gemini نێردراوە",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-02T03:40:31.206143+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-02T03:41:28.921457+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-02T03:41:28.929383+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-12-02T03:41:28.937525+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
+          "method": "translation"
         }
       ]
     }
@@ -2185,6 +2239,6 @@
     }
   ],
   "pending_count": 1,
-  "snapshot_at": "2026-12-02T03:35:36.173740+00:00",
-  "gemini_blocked_until": "2026-12-02T03:30:53.613563+00:00"
+  "snapshot_at": "2026-12-02T03:41:29.056023+00:00",
+  "gemini_blocked_until": "2026-12-02T04:10:31.198366+00:00"
 }
