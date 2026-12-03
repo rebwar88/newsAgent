@@ -1,9 +1,9 @@
 {
-  "run_id": "47001695560",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/47001695560",
-  "started_at": "2026-12-03T00:15:16.279277+00:00",
-  "finished_at": "2026-12-03T00:15:36.037718+00:00",
-  "duration_seconds": 19.8,
+  "run_id": "47002393911",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/47002393911",
+  "started_at": "2026-12-03T00:20:16.308051+00:00",
+  "finished_at": "2026-12-03T00:20:43.069751+00:00",
+  "duration_seconds": 26.8,
   "exit_code": 0,
   "found": 0,
   "published": 0,
@@ -17,8 +17,8 @@
       "detail": "0 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
       "status": "unknown",
@@ -33,7 +33,12 @@
       "detail": "Completed run. Processed 0 articles."
     }
   },
-  "issues": [],
+  "issues": [
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n{\"id\":\"gen-179'",
+    "News quality gate rejected article: article content is too fragmentary.",
+    "News quality gate rejected article: article content is too fragmentary.",
+    "Translation fallback rejected by language and completeness QA; item remains pending."
+  ],
   "events": [
     {
       "stage": "fetch",
@@ -44,21 +49,25 @@
       "message": "Found 0 new items."
     },
     {
+      "stage": "selection",
+      "message": "Processing item from facebook:avamediatv..."
+    },
+    {
       "stage": "state",
       "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 0 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 0 new items.\nProcessing item from facebook:avamediatv...\nTranslation fallback rejected by language and completeness QA; item remains pending.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "fb:1848947692976311",
       "title": "لایڤی چێنەر؛ بەرشەلۆنە مەدریدییەکانی زیاتر خستووەتە دوای خۆیەوە",
       "source": "avamediatv",
-      "stage": "waiting_slot",
+      "stage": "blocked_content",
       "method": "translation",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-12-03T00:00:56.864859+00:00",
-      "updated_at": "2026-12-03T00:15:35.981072+00:00",
+      "updated_at": "2026-12-03T00:20:42.993692+00:00",
       "eligible_at": "2026-12-03T00:17:52.284095+00:00",
       "history": [
         {
@@ -125,6 +134,36 @@
           "stage": "waiting_slot",
           "at": "2026-12-03T00:15:35.981072+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+          "method": "translation"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-03T00:20:25.021098+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-03T00:20:25.027724+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-03T00:20:42.856853+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-03T00:20:42.867467+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-12-03T00:20:42.993692+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
           "method": "translation"
         }
       ]
@@ -2239,6 +2278,6 @@
     }
   ],
   "pending_count": 1,
-  "snapshot_at": "2026-12-03T00:15:36.080459+00:00",
+  "snapshot_at": "2026-12-03T00:20:43.123564+00:00",
   "gemini_blocked_until": "2026-12-03T00:30:57.631570+00:00"
 }
