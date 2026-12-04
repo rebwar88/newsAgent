@@ -1,9 +1,9 @@
 {
-  "run_id": "47424202678",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/47424202678",
-  "started_at": "2026-12-04T21:00:17.129263+00:00",
-  "finished_at": "2026-12-04T21:00:26.675812+00:00",
-  "duration_seconds": 9.5,
+  "run_id": "47425048865",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/47425048865",
+  "started_at": "2026-12-04T21:05:19.520264+00:00",
+  "finished_at": "2026-12-04T21:05:31.523999+00:00",
+  "duration_seconds": 12.0,
   "exit_code": 0,
   "found": 0,
   "published": 0,
@@ -17,8 +17,8 @@
       "detail": "0 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
       "status": "unknown",
@@ -33,7 +33,11 @@
       "detail": "Completed run. Processed 0 articles."
     }
   },
-  "issues": [],
+  "issues": [
+    "News quality gate rejected article: Persian or Arabic grammatical residue in article.",
+    "News quality gate rejected article: incomplete headline or article.",
+    "Translation fallback rejected by language and completeness QA; item remains pending."
+  ],
   "events": [
     {
       "stage": "fetch",
@@ -44,53 +48,27 @@
       "message": "Found 0 new items."
     },
     {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+    },
+    {
       "stage": "state",
       "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 0 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 0 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nTranslation fallback rejected by language and completeness QA; item remains pending.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "intl:63d337423625f8b7880d780e",
       "title": "العراق: عشرات الآلاف من أنصار الصدر يحتشدون في بغداد دعما لمساعي حصر السلاح ومكافحة الفساد",
       "source": "France 24 Arabic",
-      "stage": "waiting_slot",
+      "stage": "blocked_content",
       "method": "translation",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-12-04T20:05:34.780947+00:00",
-      "updated_at": "2026-12-04T21:00:26.623991+00:00",
+      "updated_at": "2026-12-04T21:05:31.455343+00:00",
       "eligible_at": "2026-12-04T21:04:42.898488+00:00",
       "history": [
-        {
-          "stage": "translating",
-          "at": "2026-12-04T20:26:18.089079+00:00",
-          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
-          "method": "translation"
-        },
-        {
-          "stage": "blocked_content",
-          "at": "2026-12-04T20:26:18.412882+00:00",
-          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
-          "method": "translation"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-12-04T20:32:04.840951+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "translation"
-        },
-        {
-          "stage": "waiting_slot",
-          "at": "2026-12-04T20:32:04.849402+00:00",
-          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
-          "method": "translation"
-        },
-        {
-          "stage": "processing_openrouter",
-          "at": "2026-12-04T20:33:30.553134+00:00",
-          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
-          "method": "openrouter"
-        },
         {
           "stage": "formatting_source",
           "at": "2026-12-04T20:33:30.815878+00:00",
@@ -239,6 +217,36 @@
           "stage": "waiting_slot",
           "at": "2026-12-04T21:00:26.623991+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+          "method": "translation"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-04T21:05:30.481277+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-04T21:05:30.490257+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-04T21:05:31.196057+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-04T21:05:31.204876+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-12-04T21:05:31.455343+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
           "method": "translation"
         }
       ]
@@ -2365,6 +2373,6 @@
     }
   ],
   "pending_count": 1,
-  "snapshot_at": "2026-12-04T21:00:26.718220+00:00",
+  "snapshot_at": "2026-12-04T21:05:31.585773+00:00",
   "gemini_blocked_until": "2026-12-04T21:29:39.823139+00:00"
 }
