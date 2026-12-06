@@ -1,9 +1,9 @@
 {
-  "run_id": "47595513581",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/47595513581",
-  "started_at": "2026-12-06T01:55:23.062500+00:00",
-  "finished_at": "2026-12-06T01:55:43.539114+00:00",
-  "duration_seconds": 20.5,
+  "run_id": "47595911109",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/47595911109",
+  "started_at": "2026-12-06T02:00:18.392305+00:00",
+  "finished_at": "2026-12-06T02:00:58.602108+00:00",
+  "duration_seconds": 40.2,
   "exit_code": 0,
   "found": 0,
   "published": 0,
@@ -17,8 +17,8 @@
       "detail": "0 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
       "status": "unknown",
@@ -33,7 +33,10 @@
       "detail": "Completed run. Processed 0 articles."
     }
   },
-  "issues": [],
+  "issues": [
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n  '",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
+  ],
   "events": [
     {
       "stage": "fetch",
@@ -44,21 +47,25 @@
       "message": "Found 0 new items."
     },
     {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+    },
+    {
       "stage": "state",
       "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 0 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 0 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nTranslation fallback deferred: article exceeds safe translation budget.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "intl:0f9ae9f77bdada6026159db9",
       "title": "In new Syria, daughter seeks truth on missing Assad-era detainees",
       "source": "Al-Monitor",
-      "stage": "waiting_slot",
+      "stage": "blocked_content",
       "method": "translation",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-12-06T01:35:36.845668+00:00",
-      "updated_at": "2026-12-06T01:55:43.481866+00:00",
+      "updated_at": "2026-12-06T02:00:58.540414+00:00",
       "eligible_at": "2026-12-06T01:56:16.795523+00:00",
       "history": [
         {
@@ -197,6 +204,36 @@
           "stage": "waiting_slot",
           "at": "2026-12-06T01:55:43.481866+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+          "method": "translation"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-06T02:00:35.044870+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-06T02:00:35.060013+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-06T02:00:58.526258+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-06T02:00:58.534286+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-12-06T02:00:58.540414+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
           "method": "translation"
         }
       ]
@@ -2407,6 +2444,6 @@
     }
   ],
   "pending_count": 1,
-  "snapshot_at": "2026-12-06T01:55:43.583552+00:00",
+  "snapshot_at": "2026-12-06T02:00:58.651680+00:00",
   "gemini_blocked_until": "2026-12-06T02:05:37.053837+00:00"
 }
