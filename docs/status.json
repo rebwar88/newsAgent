@@ -1,12 +1,12 @@
 {
-  "run_id": "47631646385",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/47631646385",
-  "started_at": "2026-12-06T09:10:18.887151+00:00",
-  "finished_at": "2026-12-06T09:13:42.994714+00:00",
-  "duration_seconds": 204.1,
+  "run_id": "47632095622",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/47632095622",
+  "started_at": "2026-12-06T09:15:17.500406+00:00",
+  "finished_at": "2026-12-06T09:17:53.194979+00:00",
+  "duration_seconds": 155.7,
   "exit_code": 0,
-  "found": 4,
-  "published": 2,
+  "found": 2,
+  "published": 1,
   "stages": {
     "fetch": {
       "status": "ok",
@@ -14,15 +14,15 @@
     },
     "discovery": {
       "status": "ok",
-      "detail": "4 items found"
+      "detail": "2 items found"
     },
     "selection": {
       "status": "ok",
       "detail": "Article selected for processing"
     },
     "gemini": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "blocked",
+      "detail": "Gemini quota exhausted; using safe non-AI fallback."
     },
     "telegram": {
       "status": "ok",
@@ -30,11 +30,11 @@
     },
     "state": {
       "status": "ok",
-      "detail": "Completed run. Processed 2 articles."
+      "detail": "Completed run. Processed 1 articles."
     }
   },
   "issues": [
-    "Non-AI fallback rejected: insufficient Sorani text or article content.",
+    "Gemini quota exhausted; using safe non-AI fallback.",
     "Non-AI fallback rejected: insufficient Sorani text or article content."
   ],
   "events": [
@@ -44,19 +44,23 @@
     },
     {
       "stage": "discovery",
-      "message": "Found 4 new items."
+      "message": "Found 2 new items."
     },
     {
       "stage": "selection",
       "message": "Processing item from تێلیگرام (@ClashReport)..."
     },
     {
-      "stage": "telegram",
-      "message": "Successfully published!"
+      "stage": "gemini",
+      "message": "Gemini transport issue; retry 1/2 in 5s."
     },
     {
-      "stage": "selection",
-      "message": "Processing item from تێلیگرام (@Khabar_Fouri)..."
+      "stage": "gemini",
+      "message": "Gemini HTTP 503; retry 2/2 in 15s."
+    },
+    {
+      "stage": "gemini",
+      "message": "Gemini quota exhausted; using safe non-AI fallback."
     },
     {
       "stage": "telegram",
@@ -64,20 +68,59 @@
     },
     {
       "stage": "state",
-      "message": "Completed run. Processed 2 articles."
+      "message": "Completed run. Processed 1 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 4 new items.\nProcessing item from تێلیگرام (@ClashReport)...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nSuccessfully published!\nProcessing item from تێلیگرام (@Khabar_Fouri)...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nSuccessfully published!\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 2 articles.",
+  "log": "Checking for new articles...\nFound 2 new items.\nProcessing item from تێلیگرام (@ClashReport)...\nGemini transport issue; retry 1/2 in 5s.\nGemini HTTP 503; retry 2/2 in 15s.\nGemini quota exhausted; using safe non-AI fallback.\nNon-AI fallback rejected: insufficient Sorani text or article content.\nSuccessfully published!\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 1 articles.",
   "articles": [
     {
-      "id": "7fbc25d5e2e7a81a2b1f838067e4506e",
-      "title": "Greek Prime Minister Kyriakos Mitsotakis:",
-      "source": "Clash Report",
+      "id": "86a2278fe0edfa9bd6df4121e402aef9",
+      "title": "معاون وزیر نیرو: خاموشی‌ها دو ساعت است اما امیدواریم افزایش پیدا نکند",
+      "source": "خبرهای فوری مهم 🔖",
       "stage": "waiting_slot",
       "method": "undecided",
       "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "received_at": "2026-12-06T09:00:29.778987+00:00",
+      "updated_at": "2026-12-06T09:17:53.119811+00:00",
+      "eligible_at": "2026-12-06T09:22:53.087714+00:00",
+      "history": [
+        {
+          "stage": "received",
+          "at": "2026-12-06T09:00:29.778987+00:00",
+          "reason": "",
+          "method": "undecided"
+        },
+        {
+          "stage": "waiting_turn",
+          "at": "2026-12-06T09:00:29.785864+00:00",
+          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
+          "method": "undecided"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-06T09:17:53.111623+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "undecided"
+        },
+        {
+          "stage": "waiting_slot",
+          "at": "2026-12-06T09:17:53.119811+00:00",
+          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+          "method": "undecided"
+        }
+      ]
+    }
+  ],
+  "recent_articles": [
+    {
+      "id": "7fbc25d5e2e7a81a2b1f838067e4506e",
+      "title": "کیریاکۆس میتسۆتاکیس، سەرۆکوەزیرانی یۆنان: ئێمە گەورەترین نەتەوەی دەریاییین لە جیهاندا. ئێمە پێستێکی زۆرمان لە",
+      "source": "تلگرامی - Clash Report",
+      "stage": "published",
+      "method": "translation",
+      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
       "received_at": "2026-12-06T09:00:29.750384+00:00",
-      "updated_at": "2026-12-06T09:13:42.920565+00:00",
+      "updated_at": "2026-12-06T09:17:52.277380+00:00",
       "eligible_at": "2026-12-06T09:16:42.886270+00:00",
       "history": [
         {
@@ -115,36 +158,69 @@
           "at": "2026-12-06T09:13:42.920565+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
           "method": "undecided"
-        }
-      ]
-    },
-    {
-      "id": "86a2278fe0edfa9bd6df4121e402aef9",
-      "title": "معاون وزیر نیرو: خاموشی‌ها دو ساعت است اما امیدواریم افزایش پیدا نکند",
-      "source": "خبرهای فوری مهم 🔖",
-      "stage": "waiting_turn",
-      "method": "undecided",
-      "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-      "received_at": "2026-12-06T09:00:29.778987+00:00",
-      "updated_at": "2026-12-06T09:00:29.785864+00:00",
-      "eligible_at": null,
-      "history": [
+        },
         {
-          "stage": "received",
-          "at": "2026-12-06T09:00:29.778987+00:00",
-          "reason": "",
+          "stage": "selected",
+          "at": "2026-12-06T09:15:25.177461+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
           "method": "undecided"
         },
         {
-          "stage": "waiting_turn",
-          "at": "2026-12-06T09:00:29.785864+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
+          "stage": "waiting_slot",
+          "at": "2026-12-06T09:15:25.185928+00:00",
+          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
           "method": "undecided"
+        },
+        {
+          "stage": "waiting_gemini",
+          "at": "2026-12-06T09:16:42.904084+00:00",
+          "reason": "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_gemini",
+          "at": "2026-12-06T09:16:42.920121+00:00",
+          "reason": "داواکاری بۆ Gemini نێردراوە",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-06T09:17:49.388819+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-06T09:17:49.851481+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-06T09:17:49.859642+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "ready",
+          "at": "2026-12-06T09:17:50.316450+00:00",
+          "reason": "دەق ئامادەی ناردنە",
+          "method": "translation"
+        },
+        {
+          "stage": "sending",
+          "at": "2026-12-06T09:17:50.324271+00:00",
+          "reason": "ناردن بۆ تێلیگرام",
+          "method": "translation"
+        },
+        {
+          "stage": "published",
+          "at": "2026-12-06T09:17:52.277380+00:00",
+          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+          "method": "translation"
         }
       ]
-    }
-  ],
-  "recent_articles": [
+    },
     {
       "id": "0c07be225ea395cdec9a5e32dd93f9da",
       "title": "هێرشی ئەنقەست بە ئۆتۆمبێلێک بۆ سەر پۆلیسی سەرابی بەرپرسی بەشی ژینگەپارێزی شاری سەراب: 🔹",
@@ -2357,94 +2433,9 @@
           "method": "source"
         }
       ]
-    },
-    {
-      "id": "97e187fdfdec22d6a29abd3f54b81b07",
-      "title": "51 پێ و 1045 ژەهراوی بوون؛ هۆشداری سەبارەت بە دواکەوتنی ڕەوانەکردنی ناوەندە پزیشکییەکان بۆ",
-      "source": "تلگرامی - خبرهای فوری مهم 🔖",
-      "stage": "published",
-      "method": "translation",
-      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-      "received_at": "2026-12-06T07:30:26.701593+00:00",
-      "updated_at": "2026-12-06T07:52:18.006932+00:00",
-      "eligible_at": "2026-12-06T07:52:15.471088+00:00",
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-12-06T07:30:26.701593+00:00",
-          "reason": "",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_turn",
-          "at": "2026-12-06T07:30:26.707915+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-12-06T07:48:42.791580+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_slot",
-          "at": "2026-12-06T07:48:42.796955+00:00",
-          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-12-06T07:50:35.494964+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_slot",
-          "at": "2026-12-06T07:50:35.503132+00:00",
-          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
-          "method": "undecided"
-        },
-        {
-          "stage": "processing_openrouter",
-          "at": "2026-12-06T07:52:15.480964+00:00",
-          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
-          "method": "openrouter"
-        },
-        {
-          "stage": "formatting_source",
-          "at": "2026-12-06T07:52:15.685510+00:00",
-          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
-          "method": "source"
-        },
-        {
-          "stage": "translating",
-          "at": "2026-12-06T07:52:15.693719+00:00",
-          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
-          "method": "translation"
-        },
-        {
-          "stage": "ready",
-          "at": "2026-12-06T07:52:17.446021+00:00",
-          "reason": "دەق ئامادەی ناردنە",
-          "method": "translation"
-        },
-        {
-          "stage": "sending",
-          "at": "2026-12-06T07:52:17.454187+00:00",
-          "reason": "ناردن بۆ تێلیگرام",
-          "method": "translation"
-        },
-        {
-          "stage": "published",
-          "at": "2026-12-06T07:52:18.006932+00:00",
-          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-          "method": "translation"
-        }
-      ]
     }
   ],
-  "pending_count": 2,
-  "snapshot_at": "2026-12-06T09:13:43.057383+00:00",
-  "gemini_blocked_until": "2026-12-06T08:05:33.477862+00:00"
+  "pending_count": 1,
+  "snapshot_at": "2026-12-06T09:17:53.255897+00:00",
+  "gemini_blocked_until": "2026-12-06T09:47:49.380329+00:00"
 }
