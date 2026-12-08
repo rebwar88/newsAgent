@@ -173,7 +173,8 @@ def drain(state, senders, checkpoint, max_per_destination=10, seconds=60, telegr
 
     def run_lane(dest, sender):
         try:
-            for _ in range(max_per_destination):
+            limit = max_per_destination.get(dest, 10) if isinstance(max_per_destination, dict) else max_per_destination
+            for _ in range(limit):
                 if stop.is_set() or time.monotonic() >= deadline:
                     break
                 with lock:
@@ -189,7 +190,7 @@ def drain(state, senders, checkpoint, max_per_destination=10, seconds=60, telegr
                             if age < delay:
                                 # No long sleeps in a scheduled runner.
                                 wait = delay - age
-                                if wait > 10 or time.monotonic() + wait >= deadline:
+                                if wait > 60 or time.monotonic() + wait >= deadline:
                                     break
                             else:
                                 wait = 0
