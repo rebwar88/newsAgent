@@ -49,7 +49,7 @@ def _term_matches(norm, term):
         # Recognize common attached conjunctions/articles and Kurdish/Persian endings,
         # but do not match arbitrary substrings (e.g. country names inside another word).
         return bool(re.search(r"(?<!\w)(?:و|ب|ل|ال|وال|بال|لل)?"
-                              + re.escape(key) + r"(?:ی|یە|یی|ە|ەکە|ەکان|کان|ان|ها|های)?(?!\w)", norm))
+                              + re.escape(key) + r"(?:ی|یە|یی|ە|ەکە|ەکان|کان|ان|ها|های|دا|یدا|ەدا|ەوە|یەوە)?(?!\w)", norm))
     return bool(re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", norm))
 
 
