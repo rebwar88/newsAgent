@@ -19,6 +19,9 @@ class PrivateStateStore:
         settings = conninfo_to_dict(dsn)
         if settings.get("sslmode") not in ("require", "verify-ca", "verify-full"):
             raise RuntimeError("Private state database requires TLS")
+        host = settings.get("host", "")
+        if not host or "," in host or "-pooler" in host.lower():
+            raise RuntimeError("Private state needs a direct, single PostgreSQL endpoint")
         self.jsonb = Jsonb
         self.conn = psycopg.connect(dsn, connect_timeout=8, autocommit=True)
         try:
@@ -57,6 +60,8 @@ class PrivateStateStore:
                 print("Private checkpoint initialized from legacy files; no remote publication during initialization.")
             else:
                 self.state, seen = row
+                if not isinstance(seen, list) or not all(isinstance(x, str) for x in seen):
+                    raise RuntimeError("Invalid private seen state")
                 self.seen = set(seen)
             if not isinstance(self.state, dict):
                 raise RuntimeError("Invalid private checkpoint state")
