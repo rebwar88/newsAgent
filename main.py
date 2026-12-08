@@ -2,6 +2,7 @@ import os
 import calendar
 import json
 import hashlib
+import tempfile
 import html
 import re
 from urllib.parse import urlparse
@@ -74,6 +75,21 @@ TELEGRAM_CHANNELS = [
     "basnewsmedia"
 ]
 
+def atomic_json_write(path, value):
+    # Local legacy writes remain atomic even before independent JSON activation.
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, temp = tempfile.mkstemp(prefix=".newsagent-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
 def load_seen_ids():
     if PRIVATE_STORE is not None:
         return PRIVATE_STORE.seen
@@ -94,8 +110,7 @@ def save_seen_ids(seen_ids):
         return
     """لیستی هەواڵە بینراوەکان نوێ دەکاتەوە و تەنها دوایین ١٠٠٠ هەواڵ دەهێڵێتەوە."""
     trimmed = sorted(seen_ids)  # Keep all published IDs; a set has no chronological order
-    with open(SEEN_FILE, "w", encoding="utf-8") as f:
-        json.dump(trimmed, f, ensure_ascii=False, indent=2)
+    atomic_json_write(SEEN_FILE, trimmed)
 
 def load_publication_state():
     if PRIVATE_STORE is not None:
@@ -117,8 +132,7 @@ def save_publication_state(state):
             raise RuntimeError("Private publication state mismatch")
         PRIVATE_STORE.checkpoint()
         return
-    with open(PUBLISH_STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
+    atomic_json_write(PUBLISH_STATE_FILE, state)
 
 def is_breaking(item):
     text = (item.get("title", "") + " " + item.get("content", ""))[:350]
@@ -1474,7 +1488,7 @@ def run_agent():
     gemini_attempted = False
     attempted = set()
     prepare_limit = 25 if INDEPENDENT_DISTRIBUTION else MAX_POSTS_PER_RUN
-    prepare_budget = 330 if INDEPENDENT_DISTRIBUTION else 240
+    prepare_budget = 240
     while processed_count < prepare_limit and time.monotonic() - started < prepare_budget:
         item = choose_pending(pending, state, attempted)
         if item is None:
@@ -1599,8 +1613,8 @@ def run_agent():
         if INDEPENDENT_DISTRIBUTION:
             destinations = ("pna",) if AGGREGATOR_SYNC_ONLY else distribution.DESTINATIONS
             def commit_prepared():
-                # Private DB commit includes destination jobs, fingerprints, seen IDs,
-                # and removal from preparation queue in the same atomic transaction.
+                # Stage the prepared job, seen ID and fingerprints together.
+                # The batch claim persists all of them before external delivery.
                 item["progress"].update(stage="distribution_queued", updated_at=datetime.now(timezone.utc).isoformat(),
                                         reason="دەق ئامادە و لە ڕیزەکانی ناردندایە")
                 recent = state.setdefault("recent_articles", [])
@@ -1620,7 +1634,7 @@ def run_agent():
                 pending.remove(item)
                 PRIVATE_STORE.checkpoint()
             processed_count += 1
-            print("Prepared article durably queued for independent destinations.")
+            print("Prepared article staged for independent destinations.")
             continue
         if AGGREGATOR_SYNC_ONLY:
             track_article(item, state, "sending_to_aggregator", "ناردنی دەقی ئامادەکراو بۆ PayamNewsAggregator")
@@ -1728,7 +1742,7 @@ def run_distribution(state, seen_ids, seconds=60, max_per_destination=None):
                 "wordpress", job, DASHBOARD_NEWS_API_URL, DASHBOARD_NEWS_API_KEY),
         })
     limits = max_per_destination if max_per_destination is not None else {"telegram": 15, "pna": 25, "wordpress": 25}
-    counts = distribution.drain(state, senders, PRIVATE_STORE.checkpoint,
+    counts = distribution.drain_batch(state, senders, PRIVATE_STORE.durable_checkpoint,
                                 max_per_destination=limits, seconds=seconds,
                                 telegram_interval=lambda count, urgent: 8 if urgent else (300 if count <= 1 else max(8, min(120, 600 / count))))
     distribution.compact(state, PRIVATE_STORE.checkpoint, seen_ids)
@@ -1744,17 +1758,18 @@ def main():
     if not INDEPENDENT_DISTRIBUTION:
         run_agent()
         return
-    from private_state import PrivateStateStore
-    dsn = os.getenv("NEWSAGENT_DATABASE_URL", "")
-    if not dsn:
-        raise RuntimeError("Independent distribution requires a configured private database; refusing public state fallback")
+    from json_state import GitJsonState
+    key = os.getenv("NEWSAGENT_JSON_KEY", "")
+    if not key:
+        raise RuntimeError("Independent distribution requires an encrypted JSON key; refusing public state fallback")
     try:
-        PRIVATE_STORE = PrivateStateStore(dsn)
+        PRIVATE_STORE = GitJsonState(key, bootstrap=os.getenv("NEWSAGENT_JSON_BOOTSTRAP", "").lower() == "true")
     except Exception as exc:
         print("Private state initialization failed:", type(exc).__name__)
-        raise RuntimeError("Private checkpoint unavailable; no publication attempted") from None
+        raise RuntimeError("Encrypted JSON checkpoint unavailable; no publication attempted") from None
     try:
         run_agent()
+        PRIVATE_STORE.release()
     finally:
         PRIVATE_STORE.close()
         PRIVATE_STORE = None
