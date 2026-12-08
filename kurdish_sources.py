@@ -4,6 +4,8 @@ Read only publicly accessible pages; respect robots directives and site failures
 Articles are inputs for original attributed reporting, not verbatim republication.
 """
 import hashlib
+import calendar
+import feedparser
 import json
 import re
 from datetime import datetime, timezone, timedelta
@@ -33,8 +35,9 @@ SITES = (
     {"name": "Channel8", "url": "https://www.channel8.com/kurdish", "host": "channel8.com",
      "pattern": r"^/kurdish/news/(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?$", "query": None, "strict": True},
     {"name": "AVA Media", "url": "https://ava.news/news", "host": "ava.news",
+     "feeds": ("https://www.ava.news/feed.xml",),
      "pattern": r"^/news/\d+/?$", "query": None, "strict": True},
-    {"name": "BasNews", "url": "https://www.basnews.com/", "host": "basnews.com",
+    {"name": "BasNews", "url": "https://www.basnews.com/so/", "host": "basnews.com",
      "pattern": r"^/so/babat/\d+/?$", "query": None, "strict": True},
     {"name": "Hengaw", "url": "https://hengaw.org/ckb", "host": "hengaw.org",
      "pattern": r"^/ckb/content/[^/]+-\d+/?$", "query": None, "strict": True},
@@ -61,18 +64,34 @@ def _host_matches(url, hostname):
 
 @lru_cache(maxsize=64)
 def _robots_allowed(hostname, path):
+    url = "https://" + hostname + "/robots.txt"
+    base_host = hostname.removeprefix("www.")
     try:
-        r = requests.get("https://" + hostname + "/robots.txt", headers=HEADERS,
-                         timeout=TIMEOUT, allow_redirects=False)
-        if r.status_code == 404:
-            return True
-        if r.status_code != 200 or len(r.content) > 400_000:
-            return False
-        robots = RobotFileParser()
-        robots.parse(r.text.splitlines())
-        return robots.can_fetch(HEADERS["User-Agent"], "https://" + hostname + path)
-    except requests.RequestException:
-        return False
+        for _ in range(4):
+            with requests.get(url, headers=HEADERS, timeout=TIMEOUT,
+                              allow_redirects=False, stream=True) as r:
+                if r.status_code in (301, 302, 303, 307, 308):
+                    target = urljoin(url, r.headers.get("Location", ""))
+                    if not _host_matches(target, base_host):
+                        return False
+                    url = target
+                    continue
+                if r.status_code == 404:
+                    return True
+                if r.status_code != 200:
+                    print(f"Robots {hostname}: HTTP {r.status_code}.")
+                    return False
+                raw = bytearray()
+                for part in r.iter_content(16384):
+                    raw.extend(part)
+                    if len(raw) > 400_000:
+                        return False
+                robots = RobotFileParser()
+                robots.parse(bytes(raw).decode("utf-8", "replace").splitlines())
+                return robots.can_fetch(HEADERS["User-Agent"], "https://" + hostname + path)
+    except requests.RequestException as exc:
+        print(f"Robots {hostname}: {type(exc).__name__}.")
+    return False
 
 
 def _read_html(url, hostname):
@@ -355,25 +374,98 @@ def _published_at(soup, host=""):
     return None
 
 
+def _read_official_feed(url, host):
+    """Read only publisher-advertised RSS, respecting robots and access policy."""
+    for _ in range(4):
+        if not _host_matches(url, host):
+            return None
+        parsed = urlparse(url)
+        path = parsed.path + ("?" + parsed.query if parsed.query else "")
+        if not _robots_allowed(parsed.hostname, path):
+            print(f"RSS {host}: robots unavailable/disallowed.")
+            return None
+        try:
+            with requests.get(url, headers={**HEADERS, "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"},
+                              timeout=TIMEOUT, allow_redirects=False, stream=True) as res:
+                if res.status_code in (301, 302, 303, 307, 308):
+                    url = urljoin(url, res.headers.get("Location", ""))
+                    continue
+                if res.status_code != 200:
+                    print(f"RSS {host}: HTTP {res.status_code}.")
+                    return None
+                raw = bytearray()
+                for part in res.iter_content(32768):
+                    raw.extend(part)
+                    if len(raw) > MAX_HTML_BYTES:
+                        return None
+                parsed_feed = feedparser.parse(bytes(raw))
+                return parsed_feed if parsed_feed.entries else None
+        except requests.RequestException as exc:
+            print(f"RSS {host}: {type(exc).__name__}.")
+            return None
+    return None
+
+
+def _feed_candidates(spec, seen_ids, now):
+    """Preserve original publisher identity; snippets are not full articles."""
+    items, links = [], []
+    for url in spec.get("feeds", ()):
+        feed = _read_official_feed(url, spec["host"])
+        if not feed:
+            continue
+        for entry in feed.entries[:MAX_LISTINGS_PER_SITE]:
+            link = _article_url(entry.get("link"), spec)
+            if not link:
+                continue
+            news_id = "kurdish:" + hashlib.sha256(link.encode("utf-8")).hexdigest()[:24]
+            if news_id in seen_ids:
+                continue
+            parsed = entry.get("published_parsed") or entry.get("updated_parsed")
+            try:
+                published = datetime.fromtimestamp(calendar.timegm(parsed), timezone.utc) if parsed else None
+            except (ValueError, TypeError, OverflowError):
+                published = None
+            if published and (now - published > timedelta(hours=48) or published - now > timedelta(hours=1)):
+                continue
+            # Only explicitly provided substantive RSS content is eligible;
+            # description/summary is treated solely as discovery.
+            title = BeautifulSoup(str(entry.get("title", "")), "html.parser").get_text(" ", strip=True)
+            full = " ".join(str(c.get("value", "")) for c in entry.get("content", []))
+            body = BeautifulSoup(full, "html.parser").get_text("\n", strip=True)
+            if published and len(title) >= 12 and 680 <= len(body) <= MAX_ARTICLE_CHARS and len(body.split()) >= 100:
+                items.append({"id": news_id, "source": "وێبسایتی کوردی", "source_type": "website",
+                              "source_name": spec["name"], "source_language": spec.get("language", "ckb"),
+                              "source_published_at": published.isoformat(), "fetched_at": now.isoformat(),
+                              "title": title, "content": body, "link": link, "image": "",
+                              "collection_method": "official_rss_full"})
+            elif link not in links:
+                links.append(link)
+            if len(items) >= MAX_NEW_READS_PER_SITE:
+                break
+        print(f"RSS {spec['name']}: {len(items)} substantive entries; {len(links)} article links.")
+    return items, links
+
+
 def _fetch_site(spec, seen_ids):
+    now = datetime.now(timezone.utc)
+    items, candidates = _feed_candidates(spec, seen_ids, now)
+    if len(items) >= MAX_NEW_READS_PER_SITE:
+        return items
     homepage = _read_html(spec["url"], spec["host"])
     if homepage is None:
         print("Kurdish source " + spec["name"] + ": homepage unavailable or disallowed.")
-        return []
-    candidates = []
-    for anchor in homepage.select("a[href]"):
+    for anchor in (homepage.select("a[href]") if homepage else []):
         url = _article_url(anchor.get("href"), spec)
         if url and url not in candidates:
             candidates.append(url)
         if len(candidates) >= MAX_LISTINGS_PER_SITE:
             break
-    items = []
     print(f"Kurdish source {spec['name']}: {len(candidates)} candidate URLs.")
-    now = datetime.now(timezone.utc)
-    reads = 0
+    reads = len(items)
+    existing = {item["id"] for item in items}
     for url in candidates:
         news_id = "kurdish:" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
-        if news_id in seen_ids:
+        if news_id in seen_ids or news_id in existing:
             continue
         if reads >= MAX_NEW_READS_PER_SITE:
             break
