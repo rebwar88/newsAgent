@@ -8,7 +8,7 @@ import json
 import os
 import re
 from functools import lru_cache
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 from urllib.robotparser import RobotFileParser
 
 import requests
@@ -153,33 +153,46 @@ def enrich_international_item(item, approved_domains=DEFAULT_APPROVED_DOMAINS):
     url = str(item.get("link") or "")
     if not _allowed_hostname(url, approved_domains):
         return None
-    parsed = urlparse(url)
-    path = parsed.path or "/"
-    if not _robots_allowed(parsed.hostname.lower(), path + (("?" + parsed.query) if parsed.query else "")):
-        print("International source page skipped: robots access not permitted or not verifiable.")
-        return None
-    try:
-        res = requests.get(url, headers=HEADERS, timeout=(5, 12),
-                           allow_redirects=False, stream=True)
+    initial_host = urlparse(url).hostname.lower()
+    text = None
+    for _ in range(4):
+        if not _allowed_hostname(url, approved_domains):
+            return None
+        parsed = urlparse(url)
+        host = parsed.hostname.lower()
+        # A publisher may canonicalize between www and bare host, but never
+        # redirect to a different publisher or a third-party URL.
+        if host.removeprefix("www.") != initial_host.removeprefix("www."):
+            return None
+        path = parsed.path or "/"
+        if not _robots_allowed(host, path + (("?" + parsed.query) if parsed.query else "")):
+            print("International source page skipped: robots access not permitted or not verifiable.")
+            return None
         try:
-            if res.status_code != 200:
-                print(f"International source page returned HTTP {res.status_code}; not republishing excerpt.")
-                return None
-            if "text/html" not in res.headers.get("Content-Type", "").lower():
-                return None
-            raw = bytearray()
-            for chunk in res.iter_content(65536):
-                raw.extend(chunk)
-                if len(raw) > MAX_HTML_BYTES:
-                    print("International source page too large; skipped.")
+            with requests.get(url, headers=HEADERS, timeout=(5, 12),
+                              allow_redirects=False, stream=True) as res:
+                if res.status_code in (301, 302, 303, 307, 308):
+                    location = res.headers.get("Location")
+                    if not location:
+                        return None
+                    url = urljoin(url, location)
+                    continue
+                if res.status_code != 200:
+                    print(f"International source page returned HTTP {res.status_code}; not republishing excerpt.")
                     return None
-            text = full_story_text(bytes(raw).decode(res.encoding or "utf-8", errors="replace"),
-                                   site_host=parsed.hostname.lower())
-        finally:
-            res.close()
-    except requests.RequestException as exc:
-        print(f"International full article unavailable ({type(exc).__name__}).")
-        return None
+                if "text/html" not in res.headers.get("Content-Type", "").lower():
+                    return None
+                raw = bytearray()
+                for chunk in res.iter_content(65536):
+                    raw.extend(chunk)
+                    if len(raw) > MAX_HTML_BYTES:
+                        return None
+                text = full_story_text(bytes(raw).decode(res.encoding or "utf-8", errors="replace"),
+                                       site_host=host)
+                break
+        except requests.RequestException as exc:
+            print(f"International full article unavailable ({type(exc).__name__}).")
+            return None
     if not text:
         print("International source is a short update or a partial page; full-story publishing skipped.")
         return None
