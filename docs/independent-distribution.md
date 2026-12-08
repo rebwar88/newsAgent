@@ -1,31 +1,36 @@
-# Independent distribution — staged rollout
+# Independent distribution — encrypted JSON rollout
 
-The new engine is disabled by default. The legacy runtime continues until the private database is configured, migration checks pass, and independent distribution is explicitly enabled. No live destination calls are made by the test workflow.
+No database service is required. This version replaces the proposed PostgreSQL checkpoint with JSON in a dedicated Git state branch. The new engine remains disabled until its encryption key and explicit migration are configured. The legacy mode continues until cutover.
 
-## Design
+## Design and safety
 
-- Preparation and distribution are separate. Every fully prepared, QA-approved story is atomically queued with its seen ID and fingerprints in PostgreSQL.
-- Telegram, PayamNewsAggregator, and WordPress have separate concurrent lanes. Each keeps its own acknowledgment, attempts, cooldown and status.
-- Confirmed flood-control responses use backoff. Ambiguous network outcomes are quarantined, not retried blindly. An Idempotency-Key is sent to JSON APIs, but receiver-side idempotency still needs validation; this is not a guarantee of exactly-once delivery.
-- Telegram checkpoints the first confirmed long-text part or media caption; only the outstanding part is retried after a confirmed failure. Stories too long for two messages remain in Telegram manual review; other destinations receive unsplit text.
-- Failed jobs are never silently truncated or removed from the distribution outbox. Existing preparation-stage expiry still applies to raw unprepared news.
-- PostgreSQL uses one direct TLS connection and an exclusive session lock. State and seen IDs are stored together. This first stage checkpoints a JSONB document, not separately indexed per-destination tables; database load must be monitored before scaling.
-- Private mode stops committing state and detailed telemetry to the public repository. Only aggregate delivery counts are logged. Previously committed public data and Git history are not removed.
+- Preparation and delivery are separated. Telegram, PNA and WordPress have separate concurrent delivery lanes.
+- The private state and seen-ID list are serialized as JSON, compressed, authenticated and encrypted using Fernet. The repository's dedicated ref `refs/heads/newsagent-json-state-v1` holds only ciphertext, never a plaintext queue.
+- The encrypted control document binds the two data components by hash, tracks a generation number and carries an expiring writer lease. Each write is confirmed by compare-and-swap of that exact state ref. The code branch is never rewritten.
+- The state ref intentionally uses parentless rolling snapshots. It retains the current and previous encrypted generation; only this state ref is eligible for a force-with-lease update. GitHub may retain unreachable objects, so this is not a guarantee of history erasure or bounded server-side storage. Do not protect this branch against its intended updates; do not grant such permissions on main.
+- If a checkpoint cannot be confirmed, no new send is attempted. A lost response after a send is uncertain and requires reconciliation, not blind retry.
+- A delivery batch is claimed in a durable checkpoint before any HTTP request. Lanes then run concurrently, with another checkpoint for outcomes. A confirmed Telegram intermediate part is persisted before sending the next part. A process crash may quarantine an entire unconfirmed batch, including entries not yet attempted; this conservatively prevents duplicate sends. A normally stopped lane restores its unattempted claims.
+- Known flood-control responses use route-specific backoff. Telegram pace is independent of the two JSON API destinations. The existing source QA and translation requirements remain.
+- Other destinations get unsplit prepared text. Telegram keeps the two-part constraint; an oversize article is held for manual review. The APIs receive stable source IDs and an Idempotency-Key, but receiver-side idempotency has not yet been verified.
+- The legacy JSON file writes also use atomic local replacement; an ephemeral local file alone is not treated as a durable remote checkpoint.
+- No new paid API or database subscription is introduced. GitHub operations, state size, runner time, and repository storage must be monitored after rollout. The state component reuses ciphertext objects when plaintext is unchanged. Each component has a 24 MiB plaintext safety limit, not a promise of unlimited queue capacity.
 
 ## Activation checklist
 
-1. Create a dedicated private PostgreSQL database (direct endpoint, not a transaction-pooler). Use a TLS connection string, preferably sslmode=verify-full.
-2. Set GitHub Actions secret NEWSAGENT_DATABASE_URL; never paste the value into a chat, code or issue.
-3. Verify destination secrets and actual receiver response contracts with an approved staging article. Validate database storage, TLS, retention, quotas and backup.
-4. Pause scheduled legacy runs and allow active workflows to finish. Ensure legacy outboxes are empty and reconcile any ambiguous legacy delivery. Make a private backup of state and seen IDs.
-5. Set repository variables NEWSAGENT_DB_BOOTSTRAP=true and INDEPENDENT_DISTRIBUTION_ENABLED=true together. Bootstrap is refused if legacy deliveries are unresolved. Run one controlled workflow and verify per-destination counts.
-6. After successful migration, set NEWSAGENT_DB_BOOTSTRAP=false. Do not simply switch independent mode off: public JSON will be stale. Any rollback requires a coordinated private-state export/reconciliation and controlled cutover to avoid duplicate news.
-7. Restore scheduling only after verifying all destination acknowledgments. No new paid API calls or subscription purchases are introduced.
+1. In a trusted terminal generate a separate random 32-byte URL-safe key, for example:
+   `python -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"`
+   Save a private backup of this key. Losing it makes the encrypted state unreadable. Never paste it into a chat, issue, commit or log.
+2. Add repository Actions secret `NEWSAGENT_JSON_KEY` using that value. Verify the repository's workflow permissions allow writes to its dedicated state ref.
+3. Confirm production destination contracts and backups. Pause legacy scheduled publication and wait for existing workflows to finish. Reconcile any uncertain in-flight deliveries and drain both existing destination outboxes. Take a private backup of the latest legacy state and seen IDs.
+4. Set repository variables `NEWSAGENT_JSON_BOOTSTRAP=true` and `INDEPENDENT_DISTRIBUTION_ENABLED=true` together, with the new workflow already on main. Use one controlled manual run. Migration fails closed if the legacy state is missing/corrupt or holds unresolved delivery operations.
+5. Verify the encrypted state ref, per-destination acknowledgment counts, runtime and Git overhead. Then set `NEWSAGENT_JSON_BOOTSTRAP=false` and restore regular scheduling.
+6. The workflow refuses legacy publication if the encrypted state ref exists and the independent flag is off. Never simply disable the flag, delete the state branch or restore the older snapshot: first reconcile remote deliveries and privately export the authoritative state under a controlled rollback plan.
+7. Private-mode logs report aggregate counts only. The older public status dashboard stops updating in private mode. Existing plaintext in public Git history is not erased by this rollout.
 
 ## Reconciliation
 
-On an authorized private machine, run python distribution_admin.py --list to view blocked article IDs and destinations. Verify the remote destination before reconciling. Use --article ID --destination telegram|pna|wordpress --verified delivered|not-delivered --reason "verified evidence". The not-delivered option must only be used after verifying that the outstanding operation did not reach the destination. Never clear a confirmed Telegram first part or media checkpoint. The admin tool records reconciliation history. It does not send any messages.
+On an authorized machine with the repository checkout and the key set in its environment, run `python distribution_admin.py --list` to see blocked article IDs and destinations. Verify the actual receiver before reconciling with `--article ID --destination telegram|pna|wordpress --verified delivered|not-delivered --reason "verified evidence"`. The not-delivered action is only appropriate after verifying the outstanding operation never reached the destination. Do not clear confirmed Telegram part checkpoints. The operator tool records an audit entry and acquires/releases the same state lease; it does not send messages.
 
-## Remaining rollout work
+## Verification boundaries
 
-Actual production database credentials are not configured by this branch. The current public status dashboard is not updated in private mode; a private authenticated monitoring UI should be connected before general rollout. Existing legacy public state files require a separate retention/visibility review. Verify PNA and WordPress idempotency semantics before enabling automatic retries for ambiguous requests. The live delivery cadence is a conservative starting point and should be tuned using production measurements.
+The tests use isolated local Git repositories and mocked destination HTTP calls. GitHub's production ref policy, actual network timings, encryption-key provisioning, and receiver acknowledgments require a controlled live rollout. The scheduled legacy runtime remains active until the explicit migration. No database credentials are needed.
