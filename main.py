@@ -359,7 +359,7 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
             channel_name = channel_title.get_text(" ", strip=True) if channel_title else channel_username
             messages = soup.find_all("div", class_="tgme_widget_message")
             
-            for msg in messages[-5:]:  # دوایین ٥ پەیام
+            for msg in messages[-20:]:  # bounded lookback to avoid losing busy-channel posts
                 text_div = msg.find("div", class_="tgme_widget_message_text")
                 if not text_div:
                     continue
@@ -386,6 +386,7 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
                     })
     except Exception as e:
         print(f"Error fetching Telegram @{channel_username}: {e}")
+    print(f"Telegram @{channel_username}: {len(news_items)} new candidates.")
     return news_items
 
 def rewrite_with_gemini(raw_text):
@@ -1346,6 +1347,18 @@ def main():
     if dropped:
         print(f"Dropped {dropped} stale or blocked articles from the queue.")
         save_seen_ids(seen_ids)
+    # Relevance is evaluated uniformly for all newly collected items, before AI.
+    accepted = []
+    for candidate in new_items:
+        assessment = editorial.assess_relevance(candidate.get("title", ""), candidate.get("content", ""))
+        candidate["relevance"] = assessment
+        candidate["topics"] = assessment["topics"]
+        if assessment["regional_match"]:
+            accepted.append(candidate)
+        else:
+            print("Collection relevance rejected: " + source_key(candidate))
+    print(f"Collection relevance: {len(accepted)}/{len(new_items)} candidates accepted.")
+    new_items = accepted
     pending = merge_pending(state, new_items, seen_ids)
     for queued in pending:
         if "topics" not in queued:
