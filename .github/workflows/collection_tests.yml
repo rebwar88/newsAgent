@@ -18,3 +18,15 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m py_compile main.py editorial.py kurdish_sources.py international_sources.py international_article_text.py
       - run: python -m unittest test_collection_regression -v
+      - name: Read-only live publisher smoke test
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          python - <<'PY'
+          import kurdish_sources as ks
+          from collections import Counter
+          items = ks.fetch_kurdish_news(set())
+          counts = Counter(item["source_name"] for item in items)
+          for spec in ks.SITES:
+              print("SOURCE_RESULT", spec["name"], counts[spec["name"]], "verified fresh articles")
+          PY
