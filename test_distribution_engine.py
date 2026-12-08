@@ -166,6 +166,42 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("password", result)
         self.assertNotIn("Duplicate", result)
 
+    def test_main_preparation_enqueues_without_live_sends(self):
+        item = article()
+        item["title"] = "هەواڵی عێراق و کوردستان"
+        item["content"] = "هەواڵی تاقیکردنەوەی عێراق و کوردستان. " * 60
+        store = Mock()
+        store.state = {}
+        store.seen = set()
+        checked = prepared()
+        with patch.multiple(main, PRIVATE_STORE=store, INDEPENDENT_DISTRIBUTION=True,
+                            PUBLISH_ENABLED=True, AGGREGATOR_SYNC_ONLY=False, TELEGRAM_CHANNELS=[]), \
+                patch.object(main, "fetch_rss_news", return_value=[item]), \
+                patch.object(main, "fetch_international_news", return_value=[]), \
+                patch.object(main, "fetch_kurdish_news", return_value=[]), \
+                patch.object(main, "fetch_facebook_via_apify", return_value=[]), \
+                patch.object(main, "gemini_slot_available", return_value=False), \
+                patch.object(main, "rewrite_with_openrouter", return_value=checked), \
+                patch.object(main, "validate_ai_news", return_value=checked), \
+                patch.object(main.editorial, "assess_relevance", return_value={"regional_match": True, "topics": ["iraq"]}), \
+                patch.object(main.editorial, "find_duplicate", return_value=None), \
+                patch.object(main.editorial, "remember"), \
+                patch.object(main, "run_distribution") as drain, \
+                patch.object(main, "send_to_telegram") as telegram, \
+                patch.object(main, "send_news_to_dashboard") as wordpress, \
+                patch.object(main, "sync_pending_aggregator_news") as pna:
+            main.run_agent()
+            self.assertEqual(drain.call_count, 2)
+            telegram.assert_not_called()
+            wordpress.assert_not_called()
+            pna.assert_not_called()
+        self.assertEqual(store.state["pending_items"], [])
+        self.assertEqual(store.seen, {"test-1"})
+        job = de.queue(store.state)["test-1"]
+        self.assertEqual(job["prepared"], checked)
+        self.assertEqual({k: v["status"] for k, v in job["targets"].items()},
+                         {"telegram": "queued", "pna": "queued", "wordpress": "queued"})
+
     def test_private_mode_no_database_fails_closed(self):
         with patch.multiple(main, PUBLISH_ENABLED=True, AGGREGATOR_SYNC_ONLY=False, INDEPENDENT_DISTRIBUTION=True), patch.dict(os.environ, {"NEWSAGENT_DATABASE_URL": ""}), patch.object(main, "run_agent") as run:
             with self.assertRaises(RuntimeError):
