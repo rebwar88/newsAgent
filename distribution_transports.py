@@ -112,7 +112,10 @@ def send_json(dest, job, endpoint, token, local_http=False):
         return "uncertain", "invalid_acknowledgment", 0
     if dest == "pna" and result.get("accepted") != 1:
         return "uncertain", "pna_acknowledgment_mismatch", 0
-    if dest == "wordpress" and (result.get("success") is False or result.get("ok") is False
-                                or result.get("error") or result.get("errors")):
-        return "uncertain", "wordpress_acknowledgment_mismatch", 0
+    if dest == "wordpress":
+        post_id = result.get("post_id") or result.get("id")
+        explicit = result.get("success") is True or result.get("ok") is True or (
+            isinstance(post_id, int) and not isinstance(post_id, bool) and post_id > 0)
+        if not explicit or result.get("success") is False or result.get("ok") is False or result.get("error") or result.get("errors"):
+            return "uncertain", "wordpress_acknowledgment_mismatch", 0
     return "delivered", "api_acknowledged", 0
