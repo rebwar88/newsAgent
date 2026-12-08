@@ -35,16 +35,56 @@ def load_policy():
 def normalize(text):
     text = unicodedata.normalize("NFKC", str(text or "")).lower().translate(_DIGITS)
     text = text.replace("ي", "ی").replace("ى", "ی").replace("ك", "ک").replace("ۀ", "ه").replace("ة", "ە")
-    text = re.sub(r"[\u064B-\u065F\u0670\u200c\u200d]", "", text)
+    text = re.sub(r"[\u064B-\u065F\u0670\u200c\u200d\u0640]", "", text)
+    text = text.translate(str.maketrans("أإآٱە", "ااااە"))
     text = re.sub(r"https?://\S+|www\.\S+|@\w+|#\w+", " ", text)
-    return re.sub(r"[^\w\s$]", " ", text)
+    return " ".join(re.sub(r"[^\w\s$]", " ", text).split())
+
+
+def _term_matches(norm, term):
+    key = normalize(term).strip()
+    if not key:
+        return False
+    if re.search(r"[\u0600-\u06ff]", key):
+        # Recognize common attached conjunctions/articles and Kurdish/Persian endings,
+        # but do not match arbitrary substrings (e.g. country names inside another word).
+        return bool(re.search(r"(?<!\w)(?:و|ب|ل|ال|وال|بال|لل)?"
+                              + re.escape(key) + r"(?:ی|یە|یی|ە|ەکە|ەکان|کان|ان|ها|های)?(?!\w)", norm))
+    return bool(re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", norm))
+
+
+REGIONAL_TOPICS = {
+    "kurdistan", "kurdish_people_four_parts", "iraq", "iraqi_people_and_institutions",
+    "iran", "iran_us_war", "syria", "turkey", "saudi_arabia", "jordan",
+    "middle_east", "islamic_world",
+}
+
+
+def assess_relevance(title, body=""):
+    """Explainable local-first ranking, independent of AI and source identity."""
+    title = str(title or "").strip()
+    body = str(body or "").strip()
+    if not title:
+        title = body.split("\n", 1)[0][:200]
+    lead = body[:1200]
+    headline_topics = set(match_topics(title)) & REGIONAL_TOPICS
+    lead_topics = set(match_topics(lead)) & REGIONAL_TOPICS
+    topics = headline_topics | lead_topics
+    local = {"kurdistan", "kurdish_people_four_parts", "iraq", "iraqi_people_and_institutions"}
+    score = min(100, (80 if headline_topics & local else 65 if headline_topics else
+                      55 if lead_topics & local else 40 if lead_topics else 0)
+                + (10 if headline_topics & lead_topics and body != title else 0))
+    all_topics = set(match_topics(title + " " + lead))
+    return {"score": score, "topics": sorted(topics),
+            "headline_topics": sorted(headline_topics), "lead_topics": sorted(lead_topics),
+            "regional_match": bool(topics), "all_topics": sorted(all_topics)}
 
 
 def match_topics(text):
     """Names of the policy topics the text belongs to (empty list = not a wanted topic)."""
     norm = normalize(text)
     def has(words):
-        return any(normalize(w).strip() in norm for w in words)
+        return any(_term_matches(norm, w) for w in words)
     matched = []
     for name, spec in load_policy().get("topics", {}).items():
         if ("any" in spec and has(spec["any"])) or ("all" in spec and all(has(group) for group in spec["all"])):
