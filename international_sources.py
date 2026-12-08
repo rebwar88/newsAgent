@@ -129,8 +129,9 @@ def is_relevant(title, summary=""):
     return editorial.assess_relevance(title, summary)["regional_match"]
 
 def _site_allowed(url, domains):
-    host = (urlparse(url).hostname or "").lower()
-    return any(host == domain or host.endswith("." + domain) for domain in domains)
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return bool(parsed.scheme == "https" and not parsed.username and not parsed.password and parsed.port in (None, 443) and any(host == domain or host.endswith("." + domain) for domain in domains))
 
 
 def _entry_from_publisher(entry, spec):
@@ -184,12 +185,11 @@ def _item(entry, spec, now):
     if len(title) < 12 or not is_relevant(title, description):
         return None
     published = _published_at(entry, now)
-    if published is False:
+    if not published:
         return None
     # No fabricated details. For Google News, the only known fact may be
     # its headline; require a substantial headline, or defer publication.
-    if spec["kind"] == "google" and len(title) < 75:
-        return None
+    # Short, relevant headlines still count as discovery; never as complete reports.
     body = description or title
     if len(body) < 12:
         return None
@@ -275,13 +275,19 @@ def fetch_international_news(seen_ids, now=None, state=None):
         recent_failed = {}
         state["international_short_source_checks"] = recent_failed
     results = []
+    health = {spec["name"]: {"discovered": 0, "direct_candidates": 0,
+              "discovery_only": 0, "checked": 0, "complete": 0,
+              "errors": 0, "checked_at": now.isoformat()} for spec in SOURCES}
     # Bounded parallel public RSS requests; never fetch paywalled articles.
     with ThreadPoolExecutor(max_workers=5) as pool:
         jobs = {pool.submit(_fetch_source, spec, now, seen_ids): spec for spec in SOURCES}
         for job in as_completed(jobs):
             try:
-                results.extend(job.result())
+                found = job.result()
+                health[jobs[job]["name"]]["discovered"] = len(found)
+                results.extend(found)
             except Exception as exc:
+                health[jobs[job]["name"]]["errors"] += 1
                 print(f"International feed {jobs[job]['name']} unexpected error ({type(exc).__name__}).")
     results.sort(key=lambda e: e.get("source_published_at") or "", reverse=True)
     # A news-index headline is not an article. Only collect a substantial
@@ -294,6 +300,7 @@ def fetch_international_news(seen_ids, now=None, state=None):
     for item in results:
         if not can_read_full_article(item):
             discovery_only += 1
+            health[item["source_name"]]["discovery_only"] += 1
             continue
         if item["id"] in awaiting or item["id"] in queued_ids:
             continue
@@ -306,6 +313,7 @@ def fetch_international_news(seen_ids, now=None, state=None):
             except (TypeError, ValueError):
                 pass
         eligible.append(item)
+        health[item["source_name"]]["direct_candidates"] += 1
     print(f"International discovery-only entries: {discovery_only}; direct candidates: {len(eligible)}.")
     # Allocate at most one new article per desk per round, preventing a busy
     # publisher from exhausting every full-page request during a hot conflict.
@@ -326,6 +334,7 @@ def fetch_international_news(seen_ids, now=None, state=None):
         jobs = {pool.submit(enrich_international_item, item): item for item in scheduled}
         for job in as_completed(jobs):
             item = jobs[job]
+            health[item["source_name"]]["checked"] += 1
             try:
                 enriched = job.result()
             except Exception as exc:
@@ -333,6 +342,7 @@ def fetch_international_news(seen_ids, now=None, state=None):
                 enriched = None
             if enriched is not None:
                 complete.append(enriched)
+                health[item["source_name"]]["complete"] += 1
                 recent_failed.pop(item["id"], None)
             else:
                 recent_failed[item["id"]] = now.isoformat()
@@ -343,4 +353,7 @@ def fetch_international_news(seen_ids, now=None, state=None):
         recent_failed.pop(old, None)
     print(f"International feeds: {len(results)} discovered, {len(scheduled)} full pages checked, "
           f"{len(complete)} substantive articles for original Sorani reporting.")
+    state["international_source_health"] = health
+    for name, stats in health.items():
+        print("INTL_RESULT", name, stats["discovered"], "discovered", stats["discovery_only"], "discovery-only", stats["checked"], "checked", stats["complete"], "complete")
     return complete
