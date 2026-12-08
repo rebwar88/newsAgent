@@ -1715,7 +1715,7 @@ def independent_telegram_sender(job, checkpoint):
     return "manual_review", article.get("telegram_block_reason") or "telegram_rejected_or_invalid", 0
 
 
-def run_distribution(state, seen_ids, seconds=60, max_per_destination=10):
+def run_distribution(state, seen_ids, seconds=60, max_per_destination=None):
     senders = {
         "pna": lambda job, checkpoint: send_distribution_json(
             "pna", job, PAYAM_AGGREGATOR_INGEST_URL, PAYAM_AGGREGATOR_INGEST_TOKEN,
@@ -1727,9 +1727,10 @@ def run_distribution(state, seen_ids, seconds=60, max_per_destination=10):
             "wordpress": lambda job, checkpoint: send_distribution_json(
                 "wordpress", job, DASHBOARD_NEWS_API_URL, DASHBOARD_NEWS_API_KEY),
         })
+    limits = max_per_destination if max_per_destination is not None else {"telegram": 15, "pna": 25, "wordpress": 25}
     counts = distribution.drain(state, senders, PRIVATE_STORE.checkpoint,
-                                max_per_destination=max_per_destination, seconds=seconds,
-                                telegram_interval=lambda count, urgent: 3 if urgent else adaptive_interval(count).total_seconds())
+                                max_per_destination=limits, seconds=seconds,
+                                telegram_interval=lambda count, urgent: 8 if urgent else (300 if count <= 1 else max(8, min(120, 600 / count))))
     distribution.compact(state, PRIVATE_STORE.checkpoint, seen_ids)
     print("DISTRIBUTION_COUNTS", json.dumps(counts))
     print("DISTRIBUTION_PENDING", json.dumps(distribution.summaries(state)))
