@@ -60,7 +60,13 @@ TELEGRAM_CHANNELS = [
     "ajMubasher",
     "SabrenNewss",
     "AJarabic_Now",
-    "standar_kurd"
+    "standar_kurd",
+    # Independent public publisher channels, not a bypass of website access controls.
+    "rudawdigital",
+    "nrttvofficial",
+    "avamediia",
+    "XendanWeb",
+    "payam_digital"
 ]
 
 def load_seen_ids():
