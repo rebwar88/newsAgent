@@ -163,7 +163,7 @@ def _meta(soup, *names):
     return ""
 
 
-def _article_text(soup, strict=False):
+def _article_text(soup, strict=False, host=""):
     records = list(_article_records(soup))
     record = records[0] if records else {}
     title_node = soup.select_one("h1") or soup.select_one("h2.news-title, h2.article-title, article h2")
@@ -176,9 +176,33 @@ def _article_text(soup, strict=False):
     structured = record.get("articleBody")
     if isinstance(structured, str) and MIN_ARTICLE_CHARS <= len(structured.strip()) <= MAX_ARTICLE_CHARS:
         return title, structured.strip()
-    for node in soup.select("script, style, nav, header, footer, aside, form, .related, .share, .advertisement, .social, .newsletter, .comments"):
+    # ASP.NET wraps its complete page in a form; removing that form destroys
+    # the actual article. Remove inputs and controls instead.
+    for node in soup.select("script, style, nav, header, footer, aside, input, button, select, textarea, .related, .share, .advertisement, .social, .newsletter, .comments, .deatil-text-related, .sharethis"):
+
         node.decompose()
     # Legacy ASP.NET sites often use div/br instead of p tags.
+    dedicated = {"knnc.net": ".deatil-text", "westganews.net": ".detail",
+                 "peyam.net": ".dreje_rast", "sorani.anf-news.com": "section#page-article"}
+    if host in dedicated:
+        root = soup.select_one(dedicated[host])
+        if root:
+            for node in root.select("aside, .sidebar, .post-list, .related, .deatil-text-related, .sharethis, .post-meta, .publish-date"):
+                node.decompose()
+            for br in root.select("br"):
+                br.replace_with("\n")
+            if host == "sorani.anf-news.com":
+                parts = [p.get_text(" ", strip=True) for p in root.select("p") if not p.find_parent("article")]
+                body = "\n\n".join(dict.fromkeys(p for p in parts if len(p) >= 35))
+            else:
+                parts = [p.get_text("\n", strip=True) for p in root.select("p") if len(p.get_text(strip=True)) >= 35]
+                if host == "westganews.net" or not parts:
+                    parts = root.get_text("\n", strip=True).splitlines()
+                body = "\n\n".join(dict.fromkeys(p.strip() for p in parts
+                    if len(p.strip()) >= 35 and p.strip() != title
+                    and not re.search(r"جار خوێنراو|هەواڵی پەیوەندیدار|کۆمێنت|^(?:AM|PM):", p.strip(), re.I)))
+            if MIN_ARTICLE_CHARS <= len(body) <= MAX_ARTICLE_CHARS:
+                return title, body
     selectors = ("[itemprop='articleBody']", "#articleBody", "#newsContent", "#newsText",
                  ".news-detail", ".news-content", ".news-text", ".article-body", ".article-content",
                  ".detail-content", ".content-detail", ".post-content", ".body-content",
@@ -254,7 +278,35 @@ def _article_text(soup, strict=False):
     return None
 
 
-def _published_at(soup):
+def _published_at(soup, host=""):
+    # Verified publisher-specific date containers from the live DOM probe.
+    zone = timezone(timedelta(hours=3))
+    if host == "sorani.anf-news.com":
+        node = soup.select_one("li.publish-date")
+        if node:
+            value = node.get_text(" ", strip=True)
+            value = re.sub(r"[\u200c\u200d\u0640]", "", value)
+            months = {"کانوونی دووەم": 1, "شوبات": 2, "ئازار": 3, "نیسان": 4, "ئایار": 5,
+                      "حوزەیران": 6, "تەمووز": 7, "ئاب": 8, "ئەیلوول": 9,
+                      "تشرینی یەکەم": 10, "تشرینی دووەم": 11, "کانوونی یەکەم": 12}
+            for month, number in months.items():
+                match = re.search(r"(\d{1,2})\s+" + re.escape(month) + r"\s+(\d{4}),?\s+(\d{1,2}):(\d{2})", value)
+                if match:
+                    try:
+                        return datetime(int(match[2]), number, int(match[1]), int(match[3]), int(match[4]), tzinfo=zone)
+                    except ValueError:
+                        pass
+    if host == "westganews.net":
+        root = soup.select_one("div.detail")
+        if root:
+            match = re.search(r"\b(AM|PM):(\d{1,2}):(\d{2}):(\d{1,2})/(\d{1,2})/(\d{4})", root.get_text(" ", strip=True), re.I)
+            if match:
+                try:
+                    return datetime(int(match[6]), int(match[5]), int(match[4]),
+                                    int(match[2]) % 12 + (12 if match[1].upper() == "PM" else 0),
+                                    int(match[3]), tzinfo=zone)
+                except ValueError:
+                    pass
     record = next(_article_records(soup), {})
     node = soup.select_one("time[datetime]")
     raw = str(record.get("datePublished") or _meta(soup, "article:published_time",
@@ -329,14 +381,14 @@ def _fetch_site(spec, seen_ids):
         page = _read_html(url, spec["host"])
         if page is None:
             continue
-        published = _published_at(page)
+        published = _published_at(page, spec["host"])
         if published and (now - published > timedelta(hours=48) or published - now > timedelta(hours=1)):
             print(f"Kurdish source {spec['name']}: old/future article skipped.")
             continue
         if published is None:
             print(f"Kurdish source {spec['name']}: unverified publication date; skipped.")
             continue
-        article = _article_text(page, strict=spec.get("strict", False))
+        article = _article_text(page, strict=spec.get("strict", False), host=spec["host"])
         if not article:
             print(f"Kurdish source {spec['name']}: article extraction failed.")
             continue
