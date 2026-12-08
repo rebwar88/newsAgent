@@ -42,6 +42,54 @@ class DistributionTests(unittest.TestCase):
             return "delivered", "ok", 0
         self.assertTrue(de.dispatch_one(self.state, "test-1", "pna", sender, self.save, now=NOW))
 
+    def test_batch_claims_all_routes_before_any_send(self):
+        self.add()
+        barrier = Barrier(3, timeout=5)
+        def send(status):
+            def sender(job, progress):
+                initial = self.saves[0]["distribution_outbox"]["test-1"]["targets"]
+                # The first durable batch checkpoint is after enqueue, before sends.
+                self.assertEqual({k: v["status"] for k, v in self.saves[1]["distribution_outbox"]["test-1"]["targets"].items()},
+                                 {k: "sending" for k in de.DESTINATIONS})
+                barrier.wait()
+                return status, "test", 0
+            return sender
+        counts = de.drain_batch(self.state, {"telegram": send("uncertain"), "pna": send("delivered"),
+                                            "wordpress": send("delivered")}, self.save, seconds=8)
+        self.assertEqual(counts, {"telegram": 0, "pna": 1, "wordpress": 1})
+        self.assertEqual(len(self.saves), 3)  # enqueue, claim, outcomes
+        self.assertEqual(de.summaries(self.state)["telegram"], {"uncertain": 1})
+
+    def test_batch_checkpoint_failure_prevents_all_network(self):
+        self.add()
+        sender = Mock()
+        with self.assertRaises(RuntimeError):
+            de.drain_batch(self.state, {d: sender for d in de.DESTINATIONS},
+                           Mock(side_effect=RuntimeError("Git CAS unavailable")))
+        sender.assert_not_called()
+
+    def test_batch_rate_limit_releases_unattempted_claims(self):
+        self.add()
+        self.add("test-2")
+        blocked = Mock(return_value=("retry", "rate_limited", 120))
+        done = Mock(return_value=("delivered", "ok", 0))
+        counts = de.drain_batch(self.state, {"telegram": blocked, "pna": done}, self.save, seconds=8)
+        self.assertEqual(counts, {"telegram": 0, "pna": 2})
+        blocked.assert_called_once()
+        self.assertEqual(de.queue(self.state)["test-2"]["targets"]["telegram"]["status"], "queued")
+        self.assertEqual(de.queue(self.state)["test-2"]["targets"]["telegram"]["attempts"], 0)
+
+    def test_batch_partial_checkpoint_is_durable_before_second_part(self):
+        self.add()
+        def sender(job, progress):
+            job["article"]["telegram_delivery"] = {"signature": "example", "sent": 1}
+            progress()
+            self.assertEqual(self.saves[-1]["distribution_outbox"]["test-1"]["article"]["telegram_delivery"]["sent"], 1)
+            return "retry", "rate_limited", 60
+        de.drain_batch(self.state, {"telegram": sender}, self.save, seconds=8)
+        self.assertEqual(len(self.saves), 4)
+        self.assertEqual(de.queue(self.state)["test-1"]["targets"]["telegram"]["status"], "retry")
+
     def test_checkpoint_failure_never_sends(self):
         self.add()
         sender = Mock()
@@ -202,8 +250,8 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual({k: v["status"] for k, v in job["targets"].items()},
                          {"telegram": "queued", "pna": "queued", "wordpress": "queued"})
 
-    def test_private_mode_no_database_fails_closed(self):
-        with patch.multiple(main, PUBLISH_ENABLED=True, AGGREGATOR_SYNC_ONLY=False, INDEPENDENT_DISTRIBUTION=True), patch.dict(os.environ, {"NEWSAGENT_DATABASE_URL": ""}), patch.object(main, "run_agent") as run:
+    def test_private_mode_no_json_key_fails_closed(self):
+        with patch.multiple(main, PUBLISH_ENABLED=True, AGGREGATOR_SYNC_ONLY=False, INDEPENDENT_DISTRIBUTION=True), patch.dict(os.environ, {"NEWSAGENT_JSON_KEY": ""}), patch.object(main, "run_agent") as run:
             with self.assertRaises(RuntimeError):
                 main.main()
             run.assert_not_called()
