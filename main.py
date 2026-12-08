@@ -2,6 +2,7 @@ import os
 import calendar
 import json
 import hashlib
+import tempfile
 import html
 import re
 from urllib.parse import urlparse
@@ -12,6 +13,8 @@ import feedparser
 from bs4 import BeautifulSoup
 import editorial
 import sorani_quality
+import distribution_engine as distribution
+from distribution_transports import send_json as send_distribution_json
 from international_sources import fetch_international_news
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
@@ -33,6 +36,8 @@ AGGREGATOR_SYNC_ONLY = os.getenv("AGGREGATOR_SYNC_ONLY", "false").lower() == "tr
 
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 PUBLISH_ENABLED = os.getenv("PUBLISH_ENABLED", "false").lower() == "true"
+INDEPENDENT_DISTRIBUTION = os.getenv("INDEPENDENT_DISTRIBUTION_ENABLED", "false").lower() == "true"
+PRIVATE_STORE = None
 
 SEEN_FILE = "seen_urls.json"
 MAX_ITEMS_PER_RUN = 1
@@ -70,7 +75,24 @@ TELEGRAM_CHANNELS = [
     "basnewsmedia"
 ]
 
+def atomic_json_write(path, value):
+    # Local legacy writes remain atomic even before independent JSON activation.
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, temp = tempfile.mkstemp(prefix=".newsagent-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
 def load_seen_ids():
+    if PRIVATE_STORE is not None:
+        return PRIVATE_STORE.seen
     """هەواڵە بینراوەکان لە فایلی JSON دەخوێنێتەوە."""
     if os.path.exists(SEEN_FILE):
         try:
@@ -81,12 +103,18 @@ def load_seen_ids():
     return set()
 
 def save_seen_ids(seen_ids):
+    if PRIVATE_STORE is not None:
+        if seen_ids is not PRIVATE_STORE.seen:
+            raise RuntimeError("Private seen state mismatch")
+        PRIVATE_STORE.checkpoint()
+        return
     """لیستی هەواڵە بینراوەکان نوێ دەکاتەوە و تەنها دوایین ١٠٠٠ هەواڵ دەهێڵێتەوە."""
     trimmed = sorted(seen_ids)  # Keep all published IDs; a set has no chronological order
-    with open(SEEN_FILE, "w", encoding="utf-8") as f:
-        json.dump(trimmed, f, ensure_ascii=False, indent=2)
+    atomic_json_write(SEEN_FILE, trimmed)
 
 def load_publication_state():
+    if PRIVATE_STORE is not None:
+        return PRIVATE_STORE.state
     if not os.path.exists(PUBLISH_STATE_FILE):
         return {"last_normal_at": None, "last_gemini_at": None, "quota_blocked_until": None}
     try:
@@ -99,8 +127,12 @@ def load_publication_state():
         raise RuntimeError(f"Invalid publication state: {exc}")
 
 def save_publication_state(state):
-    with open(PUBLISH_STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
+    if PRIVATE_STORE is not None:
+        if state is not PRIVATE_STORE.state:
+            raise RuntimeError("Private publication state mismatch")
+        PRIVATE_STORE.checkpoint()
+        return
+    atomic_json_write(PUBLISH_STATE_FILE, state)
 
 def is_breaking(item):
     text = (item.get("title", "") + " " + item.get("content", ""))[:350]
@@ -727,27 +759,48 @@ def translate_without_gemini(item):
     return result
 
 
-def post_telegram(method, data, files=None, timeout=40):
-    """Call a Telegram Bot API method. Returns "ok", "rejected" (HTTP error) or "uncertain" (transport error)."""
+def post_telegram(method, data, files=None, timeout=40, result_meta=None):
+    """Distinguish a confirmed rejection from unknown delivery, without leaking tokens."""
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/{method}"
     try:
-        res = requests.post(url, json=data, timeout=15) if files is None else requests.post(url, data=data, files=files, timeout=timeout)
-        if not res.ok:
-            # Never print the request URL: it contains the bot token.
-            try:
-                detail = res.json().get("description", "Unknown Telegram error")
-            except ValueError:
-                detail = "Non-JSON Telegram response"
-            print(f"Telegram rejected {method} (HTTP {res.status_code}): {detail}")
-            if res.status_code == 403:
-                raise PermissionError("Telegram bot lacks access to the configured destination channel")
-            if res.status_code == 429 or res.status_code >= 500:
-                return "uncertain"  # flood control or server trouble: retry later, never downgrade the message
-            return "rejected"
-        return "ok" if res.json().get("ok") is True else "rejected"
-    except requests.RequestException as e:
-        print(f"Telegram transport error ({type(e).__name__}); delivery status uncertain.")
+        res = requests.post(url, json=data, timeout=(5, 15), allow_redirects=False) if files is None else requests.post(url, data=data, files=files, timeout=(5, timeout), allow_redirects=False)
+    except requests.RequestException as exc:
+        print(f"Telegram transport error ({type(exc).__name__}); delivery status uncertain.")
         return "uncertain"
+    try:
+        result = res.json()
+    except ValueError:
+        result = {}
+    if not isinstance(result, dict):
+        result = {}
+    if res.ok and result.get("ok") is True:
+        if result_meta is not None:
+            messages = result.get("result")
+            messages = messages if isinstance(messages, list) else [messages]
+            ids = [m.get("message_id") for m in messages if isinstance(m, dict)
+                   and isinstance(m.get("message_id"), int)]
+            if not ids:
+                return "uncertain"
+            result_meta["message_ids"] = ids
+        return "ok"
+    print(f"Telegram response not confirmed: {method} HTTP {res.status_code}.")
+    if res.status_code == 429 and result.get("ok") is False and result.get("error_code") == 429:
+        if result_meta is not None:
+            delay = (result.get("parameters") or {}).get("retry_after", 60)
+            try:
+                result_meta["retry_after"] = max(30, int(delay))
+            except (TypeError, ValueError):
+                result_meta["retry_after"] = 60
+            return "rate_limited"
+        return "uncertain"
+    if res.status_code == 403 and result_meta is None:
+        raise PermissionError("Telegram bot lacks access to the configured destination channel")
+    if 400 <= res.status_code < 500 and result.get("ok") is False:
+        if result_meta is not None:
+            result_meta["error_code"] = res.status_code
+        return "rejected"
+    return "uncertain"
+
 
 def publication_source(item):
     """Build attribution from collector metadata, independently of AI output."""
@@ -873,12 +926,27 @@ def split_long_telegram_article(title, body, source_label="", limit=4000):
     return messages
 
 
-def send_to_telegram(message_text, source_link=None, image_url=None, video_url=None, image_urls=None, source_label=None, delivery_state=None, on_part_confirmed=None):
+def send_to_telegram(message_text, source_link=None, image_url=None, video_url=None, image_urls=None, source_label=None, delivery_state=None, on_part_confirmed=None, independent=False):
     """هەواڵە داڕێژراوەکە (و ڤیدیۆ یان وێنەکەی ئەگەر هەبێت) دەنێرێت بۆ چەناڵی مەبەست بە بۆتی تێلیگرام."""
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        print("Telegram tokens are not set. Message printed to console:")
-        print(message_text)
+        print("Telegram destination is not configured.")
         return False
+
+    if independent and not isinstance(delivery_state, dict):
+        raise ValueError("Independent Telegram delivery requires a checkpoint")
+
+    def post(method, data, files=None, timeout=40):
+        if not independent:
+            return post_telegram(method, data, files, timeout)
+        meta = {}
+        status = post_telegram(method, data, files, min(timeout, 60), result_meta=meta)
+        delivery_state["telegram_last_status"] = status
+        delivery_state["telegram_retry_after"] = meta.get("retry_after", 0)
+        delivery_state["telegram_error_code"] = meta.get("error_code")
+        if meta.get("message_ids"):
+            ids = delivery_state.setdefault("telegram_message_ids", [])
+            ids.extend(i for i in meta["message_ids"] if i not in ids)
+        return status
 
     title = body = ""
     if isinstance(message_text, dict):
@@ -892,6 +960,11 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
         full_text = html.escape(body)
     attribution = "\n\n" + html.escape(source_label) if source_label else ""
     full_text += attribution
+    if independent and delivery_state.get("telegram_media_sent"):
+        # A confirmed media caption must not be posted twice after the body fails.
+        payload = {"chat_id": TELEGRAM_CHAT_ID, "text": html.escape(body) + attribution,
+                   "parse_mode": "HTML", "disable_web_page_preview": True}
+        return post("sendMessage", payload) == "ok"
     if len(full_text) > 4000:
         # Long news MUST be two complete Telegram text messages. Other
         # destinations receive the original unsplit report and media.
@@ -900,6 +973,8 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
         split_parts = split_long_telegram_article(title, body, source_label)
         if split_parts is None:
             print("Article does not fit in two Telegram messages without losing facts; keeping it pending.")
+            if independent:
+                delivery_state["telegram_block_reason"] = "article_exceeds_two_messages"
             return False
         signature = hashlib.sha256("\u0000".join(split_parts).encode("utf-8")).hexdigest()
         delivered = 0
@@ -908,6 +983,8 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
             if isinstance(previous, dict):
                 if previous.get("signature") != signature:
                     print("Telegram multipart delivery changed after sending part one; refusing duplicate/mismatched resend.")
+                    if independent:
+                        delivery_state["telegram_block_reason"] = "multipart_signature_changed"
                     return False
                 delivered = previous.get("sent", 0)
                 if not isinstance(delivered, int) or not 0 <= delivered <= 2:
@@ -917,7 +994,7 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
                 "chat_id": TELEGRAM_CHAT_ID, "text": split_parts[i],
                 "parse_mode": "HTML", "disable_web_page_preview": True,
             }
-            status = post_telegram("sendMessage", payload)
+            status = post("sendMessage", payload)
             if status != "ok":
                 print(f"Telegram long news part {i + 1}/2 not confirmed; will retry from saved checkpoint.")
                 return False
@@ -946,8 +1023,14 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
             if short:
                 return True
             # Telegram captions are limited to 1024 characters: media with the headline, article in a second message.
-            return post_telegram("sendMessage", dict(text_payload, text=html.escape(body) + attribution)) == "ok"
-        if status == "uncertain":
+            if independent:
+                delivery_state["telegram_media_sent"] = True
+                if on_part_confirmed:
+                    on_part_confirmed()
+            return post("sendMessage", dict(text_payload, text=html.escape(body) + attribution)) == "ok"
+        if status in ("uncertain", "rate_limited"):
+            return False
+        if independent and delivery_state.get("telegram_error_code") in (401, 403, 404):
             return False
         print(f"{method} rejected; trying the next option.")
         return None
@@ -959,7 +1042,7 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
         caption, short = built
         payload = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption, "parse_mode": "HTML"}
         payload.update(extra or {})
-        return finish(post_telegram(method, payload, {field: (filename, data, content_type)}, upload_timeout), method, short)
+        return finish(post(method, payload, {field: (filename, data, content_type)}, upload_timeout), method, short)
 
     def send_album(photos):
         built = build_caption()
@@ -973,7 +1056,7 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
                 entry.update({"caption": caption, "parse_mode": "HTML"})
             media.append(entry)
             files[f"photo{i}"] = (f"news{i}.jpg", data, content_type)
-        status = post_telegram("sendMediaGroup", {"chat_id": TELEGRAM_CHAT_ID, "media": json.dumps(media)}, files, 90)
+        status = post("sendMediaGroup", {"chat_id": TELEGRAM_CHAT_ID, "media": json.dumps(media)}, files, 90)
         return finish(status, "sendMediaGroup", short)
 
     video = download_video(video_url) if video_url else None
@@ -1002,7 +1085,7 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
         if outcome is not None:
             return outcome
 
-    return post_telegram("sendMessage", text_payload) == "ok"
+    return post("sendMessage", text_payload) == "ok"
 
 
 DRAIN_TARGET = timedelta(minutes=10)  # drain a busy newsroom queue promptly without flooding Telegram
@@ -1079,6 +1162,11 @@ def choose_pending(items, state, attempted):
                   and item["telegram_delivery"].get("sent") in (1, 2)]
     if unfinished:
         return unfinished[0]
+    if INDEPENDENT_DISTRIBUTION:
+        # Breaking news has global priority rather than waiting behind a quiet source.
+        urgent = [item for item in available if is_breaking(item)]
+        if urgent:
+            available = urgent
     # Already-prepared Gemini stories always have publication priority.
     gemini_ready = [item for item in available if item.get("prepared_method") == "gemini"]
     if gemini_ready:
@@ -1341,7 +1429,7 @@ def sync_pending_aggregator_news(state, new_items):
 
 
 
-def main():
+def run_agent():
     if not PUBLISH_ENABLED and not AGGREGATOR_SYNC_ONLY:
         print("Safe mode: publication disabled until explicitly enabled.")
         return
@@ -1349,9 +1437,18 @@ def main():
     print("Checking for new articles...")
     seen_ids = load_seen_ids()
     state = load_publication_state()
-    sync_pending_aggregator_news(state, [])  # Retry only previously prepared articles.
-    if not AGGREGATOR_SYNC_ONLY:
-        retry_pending_dashboard_news(state)
+    if INDEPENDENT_DISTRIBUTION:
+        distribution.recover(state, PRIVATE_STORE.checkpoint)
+        # Reconcile any durable job which was queued before an interrupted preparation cleanup.
+        registered = set(distribution.queue(state))
+        seen_ids.update(registered)
+        state["pending_items"] = [item for item in state.get("pending_items", []) if item.get("id") not in registered]
+        PRIVATE_STORE.checkpoint()
+        run_distribution(state, seen_ids, seconds=25, max_per_destination=4)
+    else:
+        sync_pending_aggregator_news(state, [])
+        if not AGGREGATOR_SYNC_ONLY:
+            retry_pending_dashboard_news(state)
     new_items = fetch_rss_news(seen_ids)
     new_items.extend(fetch_international_news(seen_ids, state=state))
     new_items.extend(fetch_kurdish_news(seen_ids))
@@ -1390,7 +1487,9 @@ def main():
     processed_count = 0
     gemini_attempted = False
     attempted = set()
-    while processed_count < MAX_POSTS_PER_RUN and time.monotonic() - started < 240:
+    prepare_limit = 25 if INDEPENDENT_DISTRIBUTION else MAX_POSTS_PER_RUN
+    prepare_budget = 240
+    while processed_count < prepare_limit and time.monotonic() - started < prepare_budget:
         item = choose_pending(pending, state, attempted)
         if item is None:
             break
@@ -1415,11 +1514,11 @@ def main():
             continue
         delivery = item.get("telegram_delivery") or {}
         resuming_long_story = isinstance(delivery, dict) and delivery.get("sent") in (1, 2)
-        interval = (timedelta(0) if AGGREGATOR_SYNC_ONLY or resuming_long_story
+        interval = (timedelta(0) if INDEPENDENT_DISTRIBUTION or AGGREGATOR_SYNC_ONLY or resuming_long_story
                     else adaptive_interval(len(pending)))
         now = datetime.now(timezone.utc)
         last = state.get("last_published_at") or state.get("last_normal_at")
-        if last:
+        if last and not INDEPENDENT_DISTRIBUTION:
             previous = datetime.fromisoformat(last)
             if previous.tzinfo is None:
                 raise RuntimeError("Invalid last publication timestamp")
@@ -1511,6 +1610,32 @@ def main():
         item["prepared_text"] = rewritten_text
         item["prepared_method"] = method or "unknown"
         track_article(item, state, "ready", "دەق ئامادەی ناردنە")
+        if INDEPENDENT_DISTRIBUTION:
+            destinations = ("pna",) if AGGREGATOR_SYNC_ONLY else distribution.DESTINATIONS
+            def commit_prepared():
+                # Stage the prepared job, seen ID and fingerprints together.
+                # The batch claim persists all of them before external delivery.
+                item["progress"].update(stage="distribution_queued", updated_at=datetime.now(timezone.utc).isoformat(),
+                                        reason="دەق ئامادە و لە ڕیزەکانی ناردندایە")
+                recent = state.setdefault("recent_articles", [])
+                recent.append({"id": item["id"], "title": rewritten_text["title"],
+                               "source": publication_source(item), "progress": item["progress"]})
+                del recent[:-RECENT_LIMIT]
+                editorial.remember(state, raw_fp, "raw", rewritten_text["title"])
+                editorial.remember(state, final_fp, "final", rewritten_text["title"])
+                seen_ids.add(item["id"])
+                pending.remove(item)
+                turns = state.setdefault("source_turns", {})
+                turns[source_key(item)] = max(turns.values(), default=0) + 1
+                PRIVATE_STORE.checkpoint()
+            if not distribution.enqueue(state, item, rewritten_text, destinations, commit_prepared,
+                                        urgent=is_breaking(item)):
+                seen_ids.add(item["id"])
+                pending.remove(item)
+                PRIVATE_STORE.checkpoint()
+            processed_count += 1
+            print("Prepared article staged for independent destinations.")
+            continue
         if AGGREGATOR_SYNC_ONLY:
             track_article(item, state, "sending_to_aggregator", "ناردنی دەقی ئامادەکراو بۆ PayamNewsAggregator")
             success = True
@@ -1577,7 +1702,77 @@ def main():
 
     save_seen_ids(seen_ids)
     save_publication_state(state)
-    print(f"Completed run. Processed {processed_count} articles.")
+    if INDEPENDENT_DISTRIBUTION:
+        run_distribution(state, seen_ids, seconds=max(10, min(90, 430 - (time.monotonic() - started))))
+        print(f"Completed run. Prepared {processed_count} articles for independent delivery.")
+    else:
+        print(f"Completed run. Processed {processed_count} articles.")
+
+
+def independent_telegram_sender(job, checkpoint):
+    article = job["article"]
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return "manual_review", "telegram_destination_not_configured", 0
+    for key in ("telegram_last_status", "telegram_error_code", "telegram_retry_after", "telegram_block_reason"):
+        article.pop(key, None)
+    ok = send_to_telegram(job["prepared"], image_url=article.get("image"),
+                          video_url=article.get("video"), image_urls=article.get("images"),
+                          source_label=publication_credit(article), delivery_state=article,
+                          on_part_confirmed=checkpoint, independent=True)
+    if ok:
+        return "delivered", "telegram_acknowledged", 0
+    status = article.get("telegram_last_status")
+    if status == "rate_limited":
+        return "retry", "rate_limited", article.get("telegram_retry_after", 60)
+    if status == "uncertain":
+        return "uncertain", "telegram_response_unknown", 0
+    return "manual_review", article.get("telegram_block_reason") or "telegram_rejected_or_invalid", 0
+
+
+def run_distribution(state, seen_ids, seconds=60, max_per_destination=None):
+    senders = {
+        "pna": lambda job, checkpoint: send_distribution_json(
+            "pna", job, PAYAM_AGGREGATOR_INGEST_URL, PAYAM_AGGREGATOR_INGEST_TOKEN,
+            PAYAM_AGGREGATOR_ALLOW_LOCAL_HTTP),
+    }
+    if not AGGREGATOR_SYNC_ONLY:
+        senders.update({
+            "telegram": independent_telegram_sender,
+            "wordpress": lambda job, checkpoint: send_distribution_json(
+                "wordpress", job, DASHBOARD_NEWS_API_URL, DASHBOARD_NEWS_API_KEY),
+        })
+    limits = max_per_destination if max_per_destination is not None else {"telegram": 15, "pna": 25, "wordpress": 25}
+    counts = distribution.drain_batch(state, senders, PRIVATE_STORE.durable_checkpoint,
+                                max_per_destination=limits, seconds=seconds,
+                                telegram_interval=lambda count, urgent: 8 if urgent else (300 if count <= 1 else max(8, min(120, 600 / count))))
+    distribution.compact(state, PRIVATE_STORE.checkpoint, seen_ids)
+    print("DISTRIBUTION_COUNTS", json.dumps(counts))
+    print("DISTRIBUTION_PENDING", json.dumps(distribution.summaries(state)))
+
+
+def main():
+    global PRIVATE_STORE
+    if not PUBLISH_ENABLED and not AGGREGATOR_SYNC_ONLY:
+        print("Safe mode: publication disabled until explicitly enabled.")
+        return
+    if not INDEPENDENT_DISTRIBUTION:
+        run_agent()
+        return
+    from json_state import GitJsonState
+    key = os.getenv("NEWSAGENT_JSON_KEY", "")
+    if not key:
+        raise RuntimeError("Independent distribution requires an encrypted JSON key; refusing public state fallback")
+    try:
+        PRIVATE_STORE = GitJsonState(key, bootstrap=os.getenv("NEWSAGENT_JSON_BOOTSTRAP", "").lower() == "true")
+    except Exception as exc:
+        print("Private state initialization failed:", type(exc).__name__)
+        raise RuntimeError("Encrypted JSON checkpoint unavailable; no publication attempted") from None
+    try:
+        run_agent()
+        PRIVATE_STORE.release()
+    finally:
+        PRIVATE_STORE.close()
+        PRIVATE_STORE = None
 
 
 if __name__ == "__main__":

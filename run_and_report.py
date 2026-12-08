@@ -12,7 +12,7 @@ import requests
 
 
 def redact(value):
-    for name in ("GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_LOG_CHAT_ID"):
+    for name in ("GEMINI_API_KEY", "OPENROUTER_API_KEY", "APIFY_TOKEN", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_LOG_CHAT_ID", "PAYAM_AGGREGATOR_INGEST_TOKEN", "DASHBOARD_NEWS_API_KEY", "NEWSAGENT_JSON_KEY"):
         secret = os.getenv(name, "")
         if secret:
             value = value.replace(secret, "[REDACTED]")
@@ -20,11 +20,31 @@ def redact(value):
     return value
 
 
+def private_summary(value):
+    """Keep only aggregate operational counters in logs from the private store."""
+    patterns = (
+        r"Checking for new articles\.\.\.",
+        r"Found \d+ new items\.",
+        r"Pending queue: \d+ articles\.",
+        r"Dropped \d+ stale or blocked articles from the queue\.",
+        r"Collection relevance: \d+/\d+ candidates accepted\.",
+        r"Completed run\. Prepared \d+ articles for independent delivery\.",
+        r"Encrypted JSON checkpoint ready\.",
+        r"Private state initialization failed: [A-Za-z_][A-Za-z0-9_]*",
+        r"DISTRIBUTION_COUNTS \{[A-Za-z0-9_\" :,{}]+\}",
+        r"DISTRIBUTION_PENDING \{[A-Za-z0-9_\" :,{}]+\}",
+    )
+    return "\n".join(line for line in value.splitlines()
+                     if any(re.fullmatch(pattern, line) for pattern in patterns)) + "\n"
+
+
 def main():
     started = datetime.now(timezone.utc)
     result = subprocess.run([sys.executable, "-u", "main.py"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     finished = datetime.now(timezone.utc)
     body = redact(result.stdout)
+    if os.getenv("INDEPENDENT_DISTRIBUTION_ENABLED", "false").lower() == "true":
+        body = private_summary(body)
     print(body, end="", flush=True)
     run_url = os.getenv("GITHUB_SERVER_URL", "https://github.com") + "/" + os.getenv("GITHUB_REPOSITORY", "rebwar88/newsAgent") + "/actions/runs/" + os.getenv("GITHUB_RUN_ID", "")
     header = (

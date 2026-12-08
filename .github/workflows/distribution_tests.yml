@@ -1,0 +1,22 @@
+name: Independent JSON distribution tests
+on:
+  push:
+    branches: [fix/independent-json-distribution-20261208, fix/json-distribution-release-20261208]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  distribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements.txt -r requirements-json.txt
+      - name: Syntax, local Git and delivery regressions
+        run: |
+          python -m py_compile main.py distribution_engine.py distribution_transports.py json_state.py distribution_admin.py run_and_report.py
+          python -m unittest test_distribution_engine test_json_state test_collection_regression test_international_collection test_licensed_intake -v
