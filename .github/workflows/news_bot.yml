@@ -32,6 +32,20 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Guard encrypted JSON migration
+        id: state_guard
+        env:
+          JSON_ENABLED: ${{ vars.INDEPENDENT_DISTRIBUTION_ENABLED }}
+        run: |
+          set -euo pipefail
+          state_ref=$(git ls-remote --heads origin refs/heads/newsagent-json-state-v1)
+          if [ -n "$state_ref" ] && [ "$JSON_ENABLED" != true ]; then
+            echo 'Encrypted state exists; refusing stale legacy JSON publication. Reconcile state before rollback.'
+            exit 1
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -43,9 +57,9 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Install private distribution storage dependency
+      - name: Install encrypted JSON dependency
         if: vars.INDEPENDENT_DISTRIBUTION_ENABLED == 'true'
-        run: pip install -r requirements-private.txt
+        run: pip install -r requirements-json.txt
 
       - name: Validate Python syntax
         run: python -m py_compile main.py run_and_report.py dashboard_export.py
@@ -54,8 +68,8 @@ jobs:
         env:
           PUBLISH_ENABLED: "true"
           INDEPENDENT_DISTRIBUTION_ENABLED: ${{ vars.INDEPENDENT_DISTRIBUTION_ENABLED }}
-          NEWSAGENT_DATABASE_URL: ${{ secrets.NEWSAGENT_DATABASE_URL }}
-          NEWSAGENT_DB_BOOTSTRAP: ${{ vars.NEWSAGENT_DB_BOOTSTRAP }}
+          NEWSAGENT_JSON_KEY: ${{ secrets.NEWSAGENT_JSON_KEY }}
+          NEWSAGENT_JSON_BOOTSTRAP: ${{ vars.NEWSAGENT_JSON_BOOTSTRAP }}
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
           APIFY_FILTER_ENABLED: ${{ vars.APIFY_FILTER_ENABLED }}
           APIFY_PAGE_BATCH_SIZE: ${{ vars.APIFY_PAGE_BATCH_SIZE }}
@@ -77,11 +91,11 @@ jobs:
           python run_and_report.py
 
       - name: Export dashboard telemetry
-        if: always() && vars.INDEPENDENT_DISTRIBUTION_ENABLED != 'true'
+        if: always() && steps.state_guard.outcome == 'success' && vars.INDEPENDENT_DISTRIBUTION_ENABLED != 'true'
         run: python dashboard_export.py
 
       - name: Upload detailed execution log
-        if: always() && vars.INDEPENDENT_DISTRIBUTION_ENABLED != 'true'
+        if: always() && steps.state_guard.outcome == 'success' && vars.INDEPENDENT_DISTRIBUTION_ENABLED != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: newsagent-log-${{ github.run_id }}
@@ -90,7 +104,7 @@ jobs:
           retention-days: 7
 
       - name: Commit and Push Seen News Cache
-        if: always() && vars.INDEPENDENT_DISTRIBUTION_ENABLED != 'true'
+        if: always() && steps.state_guard.outcome == 'success' && vars.INDEPENDENT_DISTRIBUTION_ENABLED != 'true'
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
