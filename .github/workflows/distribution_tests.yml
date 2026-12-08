@@ -1,0 +1,49 @@
+name: Independent distribution tests
+on:
+  push:
+    branches: [fix/independent-distribution-20261208]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  distribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: newsagent_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ephemeral-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d newsagent_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements.txt -r requirements-private.txt
+      - name: Enable TLS on the ephemeral test database
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          openssl req -new -x509 -nodes -days 1 -subj /CN=localhost -out "$RUNNER_TEMP/server.crt" -keyout "$RUNNER_TEMP/server.key"
+          docker cp "$RUNNER_TEMP/server.crt" "$PG_CONTAINER:/var/lib/postgresql/data/server.crt"
+          docker cp "$RUNNER_TEMP/server.key" "$PG_CONTAINER:/var/lib/postgresql/data/server.key"
+          docker exec -u root "$PG_CONTAINER" chown postgres:postgres /var/lib/postgresql/data/server.crt /var/lib/postgresql/data/server.key
+          docker exec -u root "$PG_CONTAINER" chmod 600 /var/lib/postgresql/data/server.key
+          docker exec -u postgres "$PG_CONTAINER" psql -U postgres -d newsagent_test -c "ALTER SYSTEM SET ssl = 'on'"
+          docker exec -u postgres "$PG_CONTAINER" psql -U postgres -d newsagent_test -c "SELECT pg_reload_conf()"
+      - name: Syntax and delivery regressions
+        env:
+          NEWSAGENT_TEST_DATABASE_URL: postgresql://postgres:ephemeral-test-password@127.0.0.1:5432/newsagent_test?sslmode=require
+        run: |
+          python -m py_compile main.py distribution_engine.py distribution_transports.py private_state.py run_and_report.py
+          python -m unittest test_distribution_engine test_private_state test_collection_regression test_international_collection test_licensed_intake -v
