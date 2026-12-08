@@ -24,15 +24,15 @@ SITES = (
      "pattern": r"^/dreja\.aspx$", "query": "jmara"},
     {"name": "Payam TV", "url": "https://peyam.net/Home", "host": "peyam.net",
      "pattern": r"^/Details/\d+/?$", "query": None},
-    {"name": "Rudaw", "url": "https://www.rudaw.net/sorani", "host": "rudaw.net",
+    {"name": "Rudaw", "url": "https://www.rudaw.net/sorani/categories/kurdistan", "host": "rudaw.net",
      "pattern": r"^/sorani/categories/[^/]+/\d+/?$", "query": None, "strict": True},
     {"name": "Kurdistan24", "url": "https://www.kurdistan24.net/ckb", "host": "kurdistan24.net",
      "pattern": r"^/ckb/(?:story|news)/\d+(?:/[^/]+)?/?$", "query": None, "strict": True},
-    {"name": "NRT", "url": "https://nrttv.com/Default.aspx", "host": "nrttv.com",
+    {"name": "NRT", "url": "https://nrttv.com/", "host": "nrttv.com",
      "pattern": r"^/detail/\d+/?$", "query": None, "strict": True},
     {"name": "Channel8", "url": "https://www.channel8.com/kurdish", "host": "channel8.com",
      "pattern": r"^/kurdish/news/(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?$", "query": None, "strict": True},
-    {"name": "AVA Media", "url": "https://ava.news/", "host": "ava.news",
+    {"name": "AVA Media", "url": "https://ava.news/news", "host": "ava.news",
      "pattern": r"^/news/\d+/?$", "query": None, "strict": True},
     {"name": "BasNews", "url": "https://www.basnews.com/", "host": "basnews.com",
      "pattern": r"^/so/babat/\d+/?$", "query": None, "strict": True},
@@ -129,8 +129,8 @@ def _article_url(href, spec):
             jor = parse_qs(parsed.query).get("Jor", ["2"])[0]
             if not jor.isdigit():
                 return None
-            return "https://" + spec["host"] + parsed.path + "?=hewal&Jor=" + jor + "&jmara=" + value[0]
-        return "https://" + spec["host"] + parsed.path + "?" + spec["query"] + "=" + value[0]
+            return "https://" + parsed.hostname + parsed.path + "?=hewal&Jor=" + jor + "&jmara=" + value[0]
+        return "https://" + parsed.hostname + parsed.path + "?" + spec["query"] + "=" + value[0]
     return "https://" + (parsed.hostname or spec["host"]) + parsed.path.rstrip("/")
 
 
@@ -217,6 +217,33 @@ def _article_text(soup, strict=False):
                 if len(parts) >= 2 and MIN_ARTICLE_CHARS <= len(body) <= MAX_ARTICLE_CHARS:
                     return title, body
         return None
+    # Legacy publishers may put the story directly into div/br nodes.
+    # Extract only nearby text after the exact article heading, stopping
+    # before related stories, view counters or comments.
+    heading = next((node for node in soup.select("h1, h2")
+                    if node.get_text(" ", strip=True) == title), None)
+    if heading:
+        for root in list(heading.parents)[:5]:
+            if root.name in ("body", "html", "[document]"):
+                break
+            if len(root.select("h1")) > 1 or len(root.select("a[href]")) > 12:
+                continue
+            lines = []
+            active = False
+            for line in root.stripped_strings:
+                value = str(line).strip()
+                if value == title:
+                    active = True
+                    continue
+                if not active:
+                    continue
+                if re.search(r"هەواڵی پەیوەندیدار|زۆرترین خوێندراو|کۆمێنت|جار خوێنراو|^(?:AM|PM):", value, re.I):
+                    break
+                if len(value) >= 45:
+                    lines.append(value)
+            body = "\n\n".join(dict.fromkeys(lines))
+            if len(lines) >= 2 and MIN_ARTICLE_CHARS <= len(body) <= MAX_ARTICLE_CHARS:
+                return title, body
     # A limited fallback for older layouts: collect substantial text paragraphs,
     # not navigation, headline listings or the entire homepage.
     parts = [p.get_text(" ", strip=True) for p in soup.select("p")
@@ -241,7 +268,9 @@ def _published_at(soup):
     # Date text close to the first article heading, never infer a date from an old link.
     title = soup.select_one("h1") or soup.select_one("h2")
     if title:
-        for item in list(title.find_all_next(["time", "h5", "span", "div", "p"], limit=35)):
+        nearby = list(title.find_all_previous(["time", "h5", "span", "div", "p"], limit=12))
+        nearby += list(title.find_all_next(["time", "h5", "span", "div", "p"], limit=35))
+        for item in nearby:
             value = item.get_text(" ", strip=True)
             if len(value) > 80:
                 continue
@@ -304,7 +333,7 @@ def _fetch_site(spec, seen_ids):
         if published and (now - published > timedelta(hours=48) or published - now > timedelta(hours=1)):
             print(f"Kurdish source {spec['name']}: old/future article skipped.")
             continue
-        if spec.get("strict") and published is None:
+        if published is None:
             print(f"Kurdish source {spec['name']}: unverified publication date; skipped.")
             continue
         article = _article_text(page, strict=spec.get("strict", False))
