@@ -241,3 +241,136 @@ def compact(state, checkpoint, seen_ids):
         del receipts[:-500]
         checkpoint()
     return len(finished)
+
+def drain_batch(state, senders, durable_checkpoint, max_per_destination=10, seconds=60, telegram_interval=None):
+    """Claim bounded batches atomically, then send in independent lanes.
+
+    Remote JSON storage needs far fewer writes than a per-request database.
+    One confirmed checkpoint claims the batch, one confirms outcomes. A
+    confirmed Telegram intermediate part is committed before the next part.
+    If the process dies, unconfirmed claims are quarantined for reconciliation
+    (including claims not yet attempted). They are never silently retried.
+    """
+    lock, stop = RLock(), Event()
+    counts = {dest: 0 for dest in senders}
+    claimed = {dest: [] for dest in senders}
+    backlog = {}
+    now = utcnow()
+    for dest in senders:
+        available = eligible(state, dest, now)
+        backlog[dest] = len(available)
+        limit = max_per_destination.get(dest, 10) if isinstance(max_per_destination, dict) else max_per_destination
+        for ident, job in available[:max(0, limit)]:
+            target = job["targets"][dest]
+            original = deepcopy(target)
+            target.update(status="sending", attempts=target["attempts"] + 1, updated_at=stamp(now))
+            claimed[dest].append((ident, original))
+    if not any(claimed.values()):
+        return counts
+
+    # No remote send if the complete batch claim was not persisted.
+    durable_checkpoint()
+    deadline = time.monotonic() + seconds
+
+    def commit_progress():
+        try:
+            durable_checkpoint()
+        except BaseException:
+            stop.set()
+            raise
+
+    def run_lane(dest, sender):
+        for index, (ident, original) in enumerate(claimed[dest]):
+            if stop.is_set() or time.monotonic() >= deadline:
+                break
+            if dest == "telegram" and telegram_interval:
+                with lock:
+                    job = queue(state)[ident]
+                    last = state.get("distribution_last_delivered", {}).get(dest)
+                    delay = telegram_interval(max(1, backlog[dest] - index), job.get("urgent", False))
+                    age = (utcnow() - datetime.fromisoformat(last)).total_seconds() if last else delay
+                    wait = max(0, delay - age)
+                if wait and (time.monotonic() + wait >= deadline or stop.wait(wait)):
+                    break
+            if stop.is_set() or time.monotonic() >= deadline:
+                break
+            with lock:
+                local_job = deepcopy(queue(state)[ident])
+
+            def save_progress():
+                if dest != "telegram":
+                    return
+                with lock:
+                    if stop.is_set():
+                        raise RuntimeError("Checkpoint lane stopped")
+                    stored = queue(state)[ident]["article"]
+                    for key, value in local_job["article"].items():
+                        if key.startswith("telegram_"):
+                            stored[key] = deepcopy(value)
+                    commit_progress()
+
+            try:
+                outcome, reason, retry_after = sender(local_job, save_progress)
+            except Exception as exc:
+                if stop.is_set():
+                    raise
+                outcome, reason, retry_after = "uncertain", type(exc).__name__, 0
+            if outcome not in ("delivered", "retry", "uncertain", "manual_review"):
+                outcome, reason, retry_after = "uncertain", "invalid_sender_response", 0
+            with lock:
+                job = queue(state)[ident]
+                target = job["targets"][dest]
+                if dest == "telegram":
+                    for key, value in local_job["article"].items():
+                        if key.startswith("telegram_"):
+                            job["article"][key] = deepcopy(value)
+                if outcome == "retry" and target["attempts"] >= MAX_ATTEMPTS:
+                    outcome, reason = "manual_review", "retry_limit"
+                target.update(status=outcome, reason=str(reason)[:120], updated_at=stamp(utcnow()))
+                if outcome == "retry":
+                    delay = max(RETRY_DELAYS[min(target["attempts"] - 1, len(RETRY_DELAYS) - 1)],
+                                max(int(retry_after or 0), 0))
+                    target["next_at"] = stamp(utcnow() + timedelta(seconds=delay))
+                    if reason == "rate_limited":
+                        state.setdefault("distribution_route_pause", {})[dest] = target["next_at"]
+                elif outcome == "delivered":
+                    target["delivered_at"] = stamp(utcnow())
+                    state.setdefault("distribution_last_delivered", {})[dest] = target["delivered_at"]
+                    counts[dest] += 1
+                print("DISTRIBUTION_RESULT", dest, outcome, ident)
+            # Stop only this lane on rate limits, ambiguous transport or bad
+            # destination configuration. Other destinations continue.
+            if outcome == "uncertain" or reason in (
+                "rate_limited", "missing_or_invalid_destination_config",
+                "telegram_destination_not_configured", "http_401", "http_403",
+                "http_404", "http_405", "connection_timeout"
+            ):
+                break
+            if dest == "telegram" and outcome != "delivered":
+                break
+
+        # Only the live worker knows which claims were never attempted. Release
+        # those unchanged on normal completion, never during crash recovery.
+        with lock:
+            if not stop.is_set():
+                for ident, original in claimed[dest]:
+                    target = queue(state)[ident]["targets"][dest]
+                    if target["status"] == "sending":
+                        job = queue(state)[ident]
+                        job["targets"][dest] = original
+
+    def worker(dest, sender):
+        try:
+            run_lane(dest, sender)
+        except BaseException:
+            stop.set()
+            raise
+
+    with ThreadPoolExecutor(max_workers=len(senders) or 1) as pool:
+        futures = [pool.submit(worker, dest, sender) for dest, sender in senders.items() if claimed[dest]]
+        for future in futures:
+            future.result()
+    if stop.is_set():
+        raise RuntimeError("Distribution checkpoint failed; claims remain quarantined")
+    durable_checkpoint()
+    return counts
