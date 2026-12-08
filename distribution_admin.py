@@ -3,7 +3,7 @@ import argparse
 import json
 import os
 from datetime import datetime, timezone
-from private_state import PrivateStateStore
+from json_state import GitJsonState
 import distribution_engine as engine
 
 
@@ -17,10 +17,10 @@ def main():
     args = parser.parse_args()
     if not args.list and not all((args.article, args.destination, args.verified, args.reason)):
         parser.error("Reconciliation requires article, destination, verified outcome and reason")
-    dsn = os.getenv("NEWSAGENT_DATABASE_URL")
-    if not dsn:
-        parser.error("Private database is not configured")
-    store = PrivateStateStore(dsn)
+    key = os.getenv("NEWSAGENT_JSON_KEY")
+    if not key:
+        parser.error("Encrypted JSON key is not configured")
+    store = GitJsonState(key, bootstrap=False)
     try:
         if args.list:
             print(json.dumps(engine.summaries(store.state), indent=2))
@@ -28,6 +28,7 @@ def main():
                 for dest, target in job["targets"].items():
                     if target["status"] in engine.BLOCKED:
                         print(ident, dest, target["status"], target.get("reason", ""))
+            store.release()
             return
         job = engine.queue(store.state).get(args.article)
         if not job:
@@ -46,7 +47,7 @@ def main():
             # Verify only the outstanding operation before choosing this action.
             target.update(status="retry", attempts=0, next_at=now, updated_at=now,
                           reason="operator_verified_not_delivered")
-        store.checkpoint()
+        store.release()
         print("Reconciled", args.article, args.destination, target["status"])
     finally:
         store.close()
