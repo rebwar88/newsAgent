@@ -57,7 +57,10 @@ TELEGRAM_CHANNELS = [
     "Hengaw_kurdi",
     "entekhab_ir",
     "Khabar_Fouri",
-    "ajMubasher"
+    "ajMubasher",
+    "SabrenNewss",
+    "AJarabic_Now",
+    "standar_kurd"
 ]
 
 def load_seen_ids():
