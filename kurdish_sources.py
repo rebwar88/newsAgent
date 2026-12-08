@@ -4,8 +4,9 @@ Read only publicly accessible pages; respect robots directives and site failures
 Articles are inputs for original attributed reporting, not verbatim republication.
 """
 import hashlib
+import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from urllib.parse import urljoin, urlparse, parse_qs
 from urllib.robotparser import RobotFileParser
 from functools import lru_cache
@@ -26,7 +27,7 @@ SITES = (
 )
 HEADERS = {"User-Agent": "NewsAgent/1.0 (+public news link discovery; source attribution)"}
 TIMEOUT = (4, 9)
-MAX_LISTINGS_PER_SITE = 8
+MAX_LISTINGS_PER_SITE = 20
 MAX_HTML_BYTES = 1_200_000
 MAX_ARTICLE_CHARS = 15_000
 MIN_ARTICLE_CHARS = 120
@@ -35,7 +36,7 @@ MIN_ARTICLE_CHARS = 120
 def _host_matches(url, hostname):
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
-    return parsed.scheme == "https" and parsed.port in (None, 443) and (
+    return parsed.scheme == "https" and not parsed.username and not parsed.password and parsed.port in (None, 443) and (
         host == hostname or host == "www." + hostname)
 
 
@@ -56,25 +57,40 @@ def _robots_allowed(hostname, path):
 
 
 def _read_html(url, hostname):
-    if not _host_matches(url, hostname):
-        return None
-    parsed = urlparse(url)
-    suffix = parsed.path + ("?" + parsed.query if parsed.query else "")
-    if not _robots_allowed(parsed.hostname, suffix or "/"):
-        return None
-    try:
-        with requests.get(url, headers=HEADERS, timeout=TIMEOUT,
-                          allow_redirects=False, stream=True) as response:
-            if response.status_code != 200 or "text/html" not in response.headers.get("Content-Type", "").lower():
-                return None
-            data = bytearray()
-            for chunk in response.iter_content(65536):
-                data.extend(chunk)
-                if len(data) > MAX_HTML_BYTES:
+    # Follow only bounded, same-publisher HTTPS redirects, checking robots at every hop.
+    for _ in range(4):
+        if not _host_matches(url, hostname):
+            return None
+        parsed = urlparse(url)
+        suffix = parsed.path + ("?" + parsed.query if parsed.query else "")
+        if not _robots_allowed(parsed.hostname, suffix or "/"):
+            print(f"Kurdish source {hostname}: robots disallowed or unavailable.")
+            return None
+        try:
+            with requests.get(url, headers=HEADERS, timeout=TIMEOUT,
+                              allow_redirects=False, stream=True) as response:
+                if response.status_code in (301, 302, 303, 307, 308):
+                    location = response.headers.get("Location")
+                    if not location:
+                        return None
+                    url = urljoin(url, location)
+                    continue
+                if response.status_code != 200:
+                    print(f"Kurdish source {hostname}: HTTP {response.status_code}.")
                     return None
-            return BeautifulSoup(data.decode(response.encoding or "utf-8", "replace"), "html.parser")
-    except requests.RequestException:
-        return None
+                if "text/html" not in response.headers.get("Content-Type", "").lower():
+                    return None
+                data = bytearray()
+                for chunk in response.iter_content(65536):
+                    data.extend(chunk)
+                    if len(data) > MAX_HTML_BYTES:
+                        return None
+                soup = BeautifulSoup(bytes(data), "html.parser")
+                return soup
+        except requests.RequestException as exc:
+            print(f"Kurdish source {hostname}: {type(exc).__name__}.")
+            return None
+    return None
 
 
 def _article_url(href, spec):
@@ -99,37 +115,98 @@ def _article_url(href, spec):
     return "https://" + spec["host"] + parsed.path
 
 
+def _article_records(soup):
+    def walk(value):
+        if isinstance(value, dict):
+            kind = value.get("@type", [])
+            if isinstance(kind, str):
+                kind = [kind]
+            if any(t in ("NewsArticle", "Article", "ReportageNewsArticle") for t in kind):
+                yield value
+            for entry in value.values():
+                if isinstance(entry, (list, dict)):
+                    yield from walk(entry)
+        elif isinstance(value, list):
+            for entry in value:
+                yield from walk(entry)
+    for node in soup.select("script[type='application/ld+json']"):
+        try:
+            yield from walk(json.loads(node.string or node.get_text()))
+        except (TypeError, ValueError):
+            continue
+
+
+def _meta(soup, *names):
+    for name in names:
+        node = soup.find("meta", attrs={"property": name}) or soup.find("meta", attrs={"name": name})
+        if node and node.get("content"):
+            return node["content"].strip()
+    return ""
+
+
 def _article_text(soup):
-    for node in soup.select("script, style, nav, header, footer, aside, form, .related, .share, .advertisement"):
-        node.decompose()
-    title_node = soup.select_one("h1")
-    if not title_node:
-        return None
-    title = title_node.get_text(" ", strip=True)
+    records = list(_article_records(soup))
+    record = records[0] if records else {}
+    title_node = soup.select_one("h1") or soup.select_one("h2.news-title, h2.article-title")
+    title = str(record.get("headline") or _meta(soup, "og:title", "twitter:title")
+                or (title_node.get_text(" ", strip=True) if title_node else "")).strip()
     if len(title) < 12:
         return None
-    candidates = []
-    for selector in ("article", ".news-detail", ".news-content", ".detail-content",
-                     ".content-detail", ".post-content", ".body-content",
-                     "main", "#content", ".content"):
-        root = soup.select_one(selector)
-        if root:
+    structured = record.get("articleBody")
+    if isinstance(structured, str) and MIN_ARTICLE_CHARS <= len(structured.strip()) <= MAX_ARTICLE_CHARS:
+        return title, structured.strip()
+    for node in soup.select("script, style, nav, header, footer, aside, form, .related, .share, .advertisement, .social, .newsletter, .comments"):
+        node.decompose()
+    # Legacy ASP.NET sites often use div/br instead of p tags.
+    selectors = ("[itemprop='articleBody']", "#articleBody", "#newsContent", "#newsText",
+                 ".news-detail", ".news-content", ".news-text", ".article-body", ".article-content",
+                 ".detail-content", ".content-detail", ".post-content", ".body-content", "article")
+    for selector in selectors:
+        for root in soup.select(selector):
             parts = [p.get_text(" ", strip=True) for p in root.select("p")
                      if len(p.get_text(" ", strip=True)) >= 35]
-            if parts:
-                candidates.append("\n\n".join(dict.fromkeys(parts)))
-    # Fallback: pages such as classic ASP.NET news portals may lack semantic article wrappers.
-    if not candidates:
-        parts = [p.get_text(" ", strip=True) for p in soup.select("p")
-                 if len(p.get_text(" ", strip=True)) >= 45]
-        if parts:
-            candidates.append("\n\n".join(dict.fromkeys(parts)))
-    if not candidates:
-        return None
-    body = max(candidates, key=len).strip()
-    if len(body) < MIN_ARTICLE_CHARS or len(body) > MAX_ARTICLE_CHARS:
-        return None
-    return title, body
+            if not parts:
+                parts = [line.strip() for line in root.get_text("\n", strip=True).splitlines()
+                         if len(line.strip()) >= 45]
+            body = "\n\n".join(dict.fromkeys(p for p in parts if p != title))
+            if MIN_ARTICLE_CHARS <= len(body) <= MAX_ARTICLE_CHARS:
+                return title, body
+    # A limited fallback for older layouts: collect substantial text paragraphs,
+    # not navigation, headline listings or the entire homepage.
+    parts = [p.get_text(" ", strip=True) for p in soup.select("p")
+             if len(p.get_text(" ", strip=True)) >= 55]
+    body = "\n\n".join(dict.fromkeys(p for p in parts if p != title))
+    if MIN_ARTICLE_CHARS <= len(body) <= MAX_ARTICLE_CHARS:
+        return title, body
+    return None
+
+
+def _published_at(soup):
+    record = next(_article_records(soup), {})
+    node = soup.select_one("time[datetime]")
+    raw = str(record.get("datePublished") or _meta(soup, "article:published_time",
+              "datePublished", "pubdate") or (node.get("datetime") if node else "") or "")
+    if raw:
+        try:
+            stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone(timedelta(hours=3)))
+        except ValueError:
+            pass
+    # Date text close to the first article heading, never infer a date from an old link.
+    title = soup.select_one("h1")
+    if title:
+        for item in list(title.find_all_next(["time", "h5", "span", "div"], limit=15)):
+            value = item.get_text(" ", strip=True)
+            if len(value) > 80:
+                continue
+            match = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", value)
+            if match:
+                try:
+                    day, month, year = map(int, match.groups())
+                    return datetime(year, month, day, tzinfo=timezone(timedelta(hours=3)))
+                except ValueError:
+                    continue
+    return None
 
 
 def _fetch_site(spec, seen_ids):
@@ -145,6 +222,8 @@ def _fetch_site(spec, seen_ids):
         if len(candidates) >= MAX_LISTINGS_PER_SITE:
             break
     items = []
+    print(f"Kurdish source {spec['name']}: {len(candidates)} candidate URLs.")
+    now = datetime.now(timezone.utc)
     for url in candidates:
         news_id = "kurdish:" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
         if news_id in seen_ids:
@@ -152,14 +231,19 @@ def _fetch_site(spec, seen_ids):
         page = _read_html(url, spec["host"])
         if page is None:
             continue
+        published = _published_at(page)
+        if published and (now - published > timedelta(hours=48) or published - now > timedelta(hours=1)):
+            print(f"Kurdish source {spec['name']}: old/future article skipped.")
+            continue
         article = _article_text(page)
         if not article:
+            print(f"Kurdish source {spec['name']}: article extraction failed.")
             continue
         title, body = article
         items.append({
             "id": news_id, "source": "وێبسایتی کوردی",
             "source_type": "website", "source_name": spec["name"],
-            "source_published_at": None,
+            "source_published_at": published.isoformat() if published else None,
             "fetched_at": datetime.now(timezone.utc).isoformat(),
             "title": title, "content": body, "link": url, "image": "",
         })
