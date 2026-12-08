@@ -66,3 +66,29 @@ jobs:
           with ThreadPoolExecutor(max_workers=4) as pool:
               list(pool.map(inspect, ks.SITES))
           PY
+      - name: Verify four publishers via public Telegram channels
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone, timedelta
+          from concurrent.futures import ThreadPoolExecutor
+          from main import fetch_telegram_public_channel
+          channels = {"Xendan":"XendanWeb","NRT":"nrttvofficial","AVA Media":"avamediia","BasNews":"basnewsmedia"}
+          def check(pair):
+              name, username = pair
+              items = fetch_telegram_public_channel(username, set())
+              fresh = []
+              for item in items:
+                  try:
+                      stamp = datetime.fromisoformat(item["source_published_at"].replace("Z","+00:00"))
+                      age = datetime.now(timezone.utc) - stamp
+                      if timedelta(minutes=-10) <= age <= timedelta(hours=48):
+                          fresh.append(item)
+                  except (KeyError, TypeError, ValueError, AttributeError):
+                      continue
+              print("ALTERNATE_RESULT", name, len(items), "candidates", len(fresh), "fresh")
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(check, channels.items()))
+          PY
