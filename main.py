@@ -371,6 +371,14 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
                 if not text_div:
                     continue
                 content = text_div.get_text(separator="\n").strip()
+                stamp_node = msg.select_one("time[datetime]")
+                try:
+                    published = datetime.fromisoformat(stamp_node["datetime"].replace("Z", "+00:00"))
+                    age = datetime.now(timezone.utc) - published
+                    if age > timedelta(hours=48) or age < timedelta(minutes=-10):
+                        continue
+                except (TypeError, KeyError, ValueError):
+                    continue
                 
                 # وەرگرتنی لینکی پەیامەکە
                 data_post = msg.get("data-post", "")
@@ -381,7 +389,7 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
                         "id": post_id,
                         "source": f"تێلیگرام (@{channel_username})",
                         "source_type": "telegram",
-                        "source_published_at": (msg.select_one("time[datetime]").get("datetime") if msg.select_one("time[datetime]") else None),
+                        "source_published_at": published.isoformat(),
                         "fetched_at": datetime.now(timezone.utc).isoformat(),
                         "source_name": channel_name,
                         "title": "",
