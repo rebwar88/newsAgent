@@ -66,7 +66,8 @@ TELEGRAM_CHANNELS = [
     "nrttvofficial",
     "avamediia",
     "XendanWeb",
-    "payam_digital"
+    "payam_digital",
+    "basnewsmedia"
 ]
 
 def load_seen_ids():
