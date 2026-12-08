@@ -6,6 +6,8 @@ The caller must supply a durable private checkpoint function.
 """
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from threading import RLock, Event
+from concurrent.futures import ThreadPoolExecutor
 import time
 
 DESTINATIONS = ("telegram", "pna", "wordpress")
@@ -85,6 +87,13 @@ def due(target, now):
 
 def eligible(state, dest, now=None):
     now = now or utcnow()
+    pause = state.get("distribution_route_pause", {}).get(dest)
+    if pause:
+        try:
+            if datetime.fromisoformat(pause) > now:
+                return []
+        except (TypeError, ValueError):
+            raise RuntimeError("Invalid destination cooldown")
     jobs = [(ident, job) for ident, job in queue(state).items() if due(job["targets"][dest], now)]
     # Confirmed first Telegram part must finish before another story; otherwise
     # breaking stories first, then oldest prepared article.
@@ -97,37 +106,112 @@ def eligible(state, dest, now=None):
     return sorted(jobs, key=order)
 
 
-def dispatch_one(state, article_id, dest, sender, checkpoint, now=None):
-    """Sender returns (status, reason, optional retry seconds).
-
-    'retry' is reserved for a confirmed failure without a remote side effect
-    or a verified idempotent endpoint. 'uncertain' requires reconciliation.
-    """
+def dispatch_one(state, article_id, dest, sender, checkpoint, now=None, lock=None):
+    """Claim and persist before sending; isolate worker mutations from shared state."""
     now = now or utcnow()
-    job = queue(state)[article_id]
-    target = job["targets"][dest]
-    if not due(target, now):
-        return False
-    target.update(status="sending", attempts=target["attempts"] + 1, updated_at=stamp(now))
-    checkpoint()  # No network if durable persistence failed.
+    lock = lock or RLock()
+    with lock:
+        job = queue(state)[article_id]
+        target = job["targets"][dest]
+        if not due(target, now):
+            return False
+        target.update(status="sending", attempts=target["attempts"] + 1, updated_at=stamp(now))
+        checkpoint()
+        local_job = deepcopy(job)
+
+    def save_progress():
+        # Only Telegram owns these per-message delivery checkpoints.
+        if dest != "telegram":
+            return
+        with lock:
+            original = queue(state)[article_id]["article"]
+            for key, value in local_job["article"].items():
+                if key.startswith("telegram_"):
+                    original[key] = deepcopy(value)
+            checkpoint()
+
     try:
-        outcome, reason, retry_after = sender(job, checkpoint)
+        outcome, reason, retry_after = sender(local_job, save_progress)
     except Exception as exc:
         outcome, reason, retry_after = "uncertain", type(exc).__name__, 0
     if outcome not in ("delivered", "retry", "uncertain", "manual_review"):
         outcome, reason = "uncertain", "invalid_sender_response"
-    if outcome == "retry" and target["attempts"] >= MAX_ATTEMPTS:
-        outcome, reason = "manual_review", "retry_limit"
-    target.update(status=outcome, reason=str(reason)[:120], updated_at=stamp(utcnow()))
-    if outcome == "retry":
-        delay = max(RETRY_DELAYS[min(target["attempts"] - 1, len(RETRY_DELAYS) - 1)],
-                    min(max(int(retry_after or 0), 0), 86400))
-        target["next_at"] = stamp(utcnow() + timedelta(seconds=delay))
-    if outcome == "delivered":
-        target["delivered_at"] = stamp(utcnow())
-    checkpoint()
+    with lock:
+        job = queue(state)[article_id]
+        target = job["targets"][dest]
+        if dest == "telegram":
+            for key, value in local_job["article"].items():
+                if key.startswith("telegram_"):
+                    job["article"][key] = deepcopy(value)
+        if outcome == "retry" and target["attempts"] >= MAX_ATTEMPTS:
+            outcome, reason = "manual_review", "retry_limit"
+        target.update(status=outcome, reason=str(reason)[:120], updated_at=stamp(utcnow()))
+        if outcome == "retry":
+            delay = max(RETRY_DELAYS[min(target["attempts"] - 1, len(RETRY_DELAYS) - 1)],
+                        max(int(retry_after or 0), 0))
+            target["next_at"] = stamp(utcnow() + timedelta(seconds=delay))
+            if reason == "rate_limited":
+                state.setdefault("distribution_route_pause", {})[dest] = target["next_at"]
+        if outcome == "delivered":
+            target["delivered_at"] = stamp(utcnow())
+            state.setdefault("distribution_last_delivered", {})[dest] = target["delivered_at"]
+        checkpoint()
     print("DISTRIBUTION_RESULT", dest, outcome, article_id)
     return outcome == "delivered"
+
+
+def drain(state, senders, checkpoint, max_per_destination=10, seconds=60, telegram_interval=None):
+    """Three concurrent lanes, one in-flight request per destination.
+
+    Only the locked checkpoint sections share mutable state or the database
+    connection. A failed destination does not block other workers. The
+    deadline limits new claims; an already-started request may finish later.
+    """
+    lock, stop = RLock(), Event()
+    deadline = time.monotonic() + seconds
+    counts = {dest: 0 for dest in senders}
+
+    def run_lane(dest, sender):
+        try:
+            for _ in range(max_per_destination):
+                if stop.is_set() or time.monotonic() >= deadline:
+                    break
+                with lock:
+                    jobs = eligible(state, dest)
+                    if not jobs:
+                        break
+                    ident, job = jobs[0]
+                    if dest == "telegram" and telegram_interval:
+                        last = state.get("distribution_last_delivered", {}).get(dest)
+                        if last:
+                            age = (utcnow() - datetime.fromisoformat(last)).total_seconds()
+                            delay = telegram_interval(len(jobs), job.get("urgent", False))
+                            if age < delay:
+                                # No long sleeps in a scheduled runner.
+                                wait = delay - age
+                                if wait > 10 or time.monotonic() + wait >= deadline:
+                                    break
+                            else:
+                                wait = 0
+                        else:
+                            wait = 0
+                    else:
+                        wait = 0
+                if wait and stop.wait(wait):
+                    break
+                if stop.is_set() or time.monotonic() >= deadline:
+                    break
+                if dispatch_one(state, ident, dest, sender, checkpoint, lock=lock):
+                    counts[dest] += 1
+        except BaseException:
+            stop.set()
+            raise
+
+    with ThreadPoolExecutor(max_workers=len(senders) or 1) as pool:
+        futures = [pool.submit(run_lane, dest, sender) for dest, sender in senders.items()]
+        for future in futures:
+            future.result()
+    return counts
 
 
 def summaries(state):
