@@ -195,6 +195,27 @@ def _article_text(soup, strict=False):
             if MIN_ARTICLE_CHARS <= len(body) <= MAX_ARTICLE_CHARS:
                 return title, body
     if strict:
+        # Some publishers render the body in an unnamed div. Limit extraction
+        # to a heading's nearby ancestor, requiring paragraphs and excluding
+        # broad layout containers containing other article cards.
+        heading = next((node for node in soup.select("h1, h2")
+                        if node.get_text(" ", strip=True) == title), None)
+        if heading:
+            for root in list(heading.parents)[:5]:
+                if root.name in ("body", "html", "[document]"):
+                    break
+                if len(root.select("h1")) > 1 or len(root.select("a[href]")) > 12:
+                    continue
+                parts = []
+                for p in root.select("p"):
+                    if p.find_parent(["aside", "nav", "footer"]) or p.select_one("a[href]"):
+                        continue
+                    value = p.get_text(" ", strip=True)
+                    if len(value) >= 45 and value != title:
+                        parts.append(value)
+                body = "\n\n".join(dict.fromkeys(parts))
+                if len(parts) >= 2 and MIN_ARTICLE_CHARS <= len(body) <= MAX_ARTICLE_CHARS:
+                    return title, body
         return None
     # A limited fallback for older layouts: collect substantial text paragraphs,
     # not navigation, headline listings or the entire homepage.
@@ -220,10 +241,29 @@ def _published_at(soup):
     # Date text close to the first article heading, never infer a date from an old link.
     title = soup.select_one("h1") or soup.select_one("h2")
     if title:
-        for item in list(title.find_all_next(["time", "h5", "span", "div", "p"], limit=15)):
+        for item in list(title.find_all_next(["time", "h5", "span", "div", "p"], limit=35)):
             value = item.get_text(" ", strip=True)
             if len(value) > 80:
                 continue
+            # Common publisher date formats: "Tue Dec 08 2026",
+            # "8 December, 2026", "6 kanûn, 2026 15:34".
+            for fmt in ("%a %b %d %Y", "%d %B, %Y", "%d %B %Y"):
+                try:
+                    stamp = datetime.strptime(value, fmt)
+                    return stamp.replace(tzinfo=timezone(timedelta(hours=3)))
+                except ValueError:
+                    pass
+            kmr = re.search(r"\b(\d{1,2})\s+(kanûn|şubat|adar|nisan|gulan|hezîran|tîrmeh|tebax|îlon|cotmeh|mijdar),?\s+(\d{4})(?:\s+(\d{1,2}):(\d{2}))?\b", value, re.I)
+            if kmr:
+                months = {"kanûn": 12, "şubat": 2, "adar": 3, "nisan": 4,
+                          "gulan": 5, "hezîran": 6, "tîrmeh": 7, "tebax": 8,
+                          "îlon": 9, "cotmeh": 10, "mijdar": 11}
+                try:
+                    return datetime(int(kmr[3]), months[kmr[2].lower()], int(kmr[1]),
+                                    int(kmr[4] or 0), int(kmr[5] or 0),
+                                    tzinfo=timezone(timedelta(hours=3)))
+                except ValueError:
+                    pass
             match = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", value)
             if match:
                 try:
