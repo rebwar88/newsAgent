@@ -58,6 +58,32 @@ class WebsiteTests(unittest.TestCase):
             self.assertIsNone(ks._read_html("https://www.knnc.net/", "knnc.net"))
             self.assertEqual(get.call_count, 1)
 
+
+    def test_new_publisher_urls(self):
+        samples = {
+            "Rudaw": "https://www.rudaw.net/sorani/categories/kurdistan/1878203",
+            "Kurdistan24": "https://www.kurdistan24.net/ckb/story/958519/example",
+            "NRT": "https://nrttv.com/detail/61889",
+            "Channel8": "https://www.channel8.com/kurdish/news/274d6816-7128-4f19-a8f5-58a5f63de695",
+            "AVA Media": "https://ava.news/news/62198",
+            "BasNews": "https://www.basnews.com/so/babat/911233",
+            "Hengaw": "https://hengaw.org/ckb/content/news-sentences-2026-11-25-18300",
+            "ANHA": "https://hawarnews.com/kr/yekitiya-ezdiyan-ferzkirina-biransa-ola-islami-li-ser-xwendekaren-ezdi-red-kir",
+            "ANF": "https://sorani.anf-news.com/کوردستان/example-news-93529",
+        }
+        self.assertEqual(len(ks.SITES), 13)
+        for name, url in samples.items():
+            with self.subTest(source=name):
+                spec = next(s for s in ks.SITES if s["name"] == name)
+                self.assertIsNotNone(ks._article_url(url, spec))
+                self.assertIsNone(ks._article_url("https://unrelated.example/news/1", spec))
+                self.assertIsNone(ks._article_url(spec["url"], spec))
+
+    def test_strict_parser_rejects_listing(self):
+        soup = BeautifulSoup("<h1>Latest headlines only</h1><div><p>" + " unrelated content " * 30
+                             + "</p></div>", "html.parser")
+        self.assertIsNone(ks._article_text(soup, strict=True))
+
     def test_no_paywall_or_google_redirect(self):
         self.assertFalse(ia.can_read_full_article({"international_source": True, "link": "https://reuters.com/story"}))
         self.assertFalse(ia.can_read_full_article({"international_source": True, "link": "https://news.google.com/rss/article"}))
