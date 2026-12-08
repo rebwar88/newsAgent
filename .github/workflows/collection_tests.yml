@@ -30,3 +30,39 @@ jobs:
           for spec in ks.SITES:
               print("SOURCE_RESULT", spec["name"], counts[spec["name"]], "verified fresh articles")
           PY
+      - name: Diagnose remaining public publisher layouts
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          python - <<'PY'
+          import re
+          import kurdish_sources as ks
+          from concurrent.futures import ThreadPoolExecutor
+          from bs4 import NavigableString
+          def inspect(spec):
+              name = spec["name"]
+              if name not in {"KNN","Westga News","Payam TV","ANF","NRT","BasNews","Xendan"}:
+                  return
+              page = ks._read_html(spec["url"], spec["host"])
+              if not page:
+                  return
+              urls = list(dict.fromkeys(u for a in page.select("a[href]") if (u := ks._article_url(a.get("href"), spec))))
+              print("DIAG", name, "url", urls[:1])
+              if not urls:
+                  print("DIAG", name, "public links", [a.get("href") for a in page.select("a[href]")[:30]])
+                  return
+              page = ks._read_html(urls[0], spec["host"])
+              if not page:
+                  return
+              for node in page.select("h1,h2")[:4]:
+                  print("DIAG", name, "heading", node.name, node.get("class"), "length", len(node.get_text(strip=True)))
+                  for root in list(node.parents)[:4]:
+                      print("DIAG", name, "ancestor", root.name, root.get("id"), root.get("class"), "paragraphs", len(root.select("p")), "br", len(root.select("br")), "links", len(root.select("a[href]")), "textlength", len(root.get_text(strip=True)))
+              for node in page.find_all(string=re.compile(r"\b20[12]\d\b"))[:20]:
+                  value = str(node).strip()
+                  if len(value) < 100 and node.parent.name not in ("script","style"):
+                      print("DIAG", name, "date-like", value[:90], node.parent.name, node.parent.get("class"))
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(inspect, ks.SITES))
+          PY
