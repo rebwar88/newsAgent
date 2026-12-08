@@ -1,4 +1,4 @@
-"""Discover public Kurdish-language news links from four user-approved publishers.
+"""Discover public Kurdish-language news links from user-approved publishers.
 
 Read only publicly accessible pages; respect robots directives and site failures.
 Articles are inputs for original attributed reporting, not verbatim republication.
@@ -24,10 +24,29 @@ SITES = (
      "pattern": r"^/dreja\.aspx$", "query": "jmara"},
     {"name": "Payam TV", "url": "https://peyam.net/Home", "host": "peyam.net",
      "pattern": r"^/Details/\d+/?$", "query": None},
+    {"name": "Rudaw", "url": "https://www.rudaw.net/sorani", "host": "rudaw.net",
+     "pattern": r"^/sorani/categories/[^/]+/\d+/?$", "query": None, "strict": True},
+    {"name": "Kurdistan24", "url": "https://www.kurdistan24.net/ckb", "host": "kurdistan24.net",
+     "pattern": r"^/ckb/(?:story|news)/\d+(?:/[^/]+)?/?$", "query": None, "strict": True},
+    {"name": "NRT", "url": "https://nrttv.com/Default.aspx", "host": "nrttv.com",
+     "pattern": r"^/detail/\d+/?$", "query": None, "strict": True},
+    {"name": "Channel8", "url": "https://www.channel8.com/kurdish", "host": "channel8.com",
+     "pattern": r"^/kurdish/news/(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?$", "query": None, "strict": True},
+    {"name": "AVA Media", "url": "https://ava.news/", "host": "ava.news",
+     "pattern": r"^/news/\d+/?$", "query": None, "strict": True},
+    {"name": "BasNews", "url": "https://www.basnews.com/", "host": "basnews.com",
+     "pattern": r"^/so/babat/\d+/?$", "query": None, "strict": True},
+    {"name": "Hengaw", "url": "https://hengaw.org/ckb", "host": "hengaw.org",
+     "pattern": r"^/ckb/content/[^/]+-\d+/?$", "query": None, "strict": True},
+    {"name": "ANHA", "url": "https://hawarnews.com/kr/", "host": "hawarnews.com",
+     "pattern": r"^/kr/[a-z0-9]+(?:-[a-z0-9]+){2,}/?$", "query": None, "strict": True, "language": "kmr"},
+    {"name": "ANF", "url": "https://sorani.anf-news.com/", "host": "sorani.anf-news.com",
+     "pattern": r"^/[^/]+/[^/]+-\d+/?$", "query": None, "strict": True},
 )
 HEADERS = {"User-Agent": "NewsAgent/1.0 (+public news link discovery; source attribution)"}
 TIMEOUT = (4, 9)
 MAX_LISTINGS_PER_SITE = 20
+MAX_NEW_READS_PER_SITE = 3
 MAX_HTML_BYTES = 1_200_000
 MAX_ARTICLE_CHARS = 15_000
 MIN_ARTICLE_CHARS = 120
@@ -112,7 +131,7 @@ def _article_url(href, spec):
                 return None
             return "https://" + spec["host"] + parsed.path + "?=hewal&Jor=" + jor + "&jmara=" + value[0]
         return "https://" + spec["host"] + parsed.path + "?" + spec["query"] + "=" + value[0]
-    return "https://" + spec["host"] + parsed.path
+    return "https://" + (parsed.hostname or spec["host"]) + parsed.path.rstrip("/")
 
 
 def _article_records(soup):
@@ -144,10 +163,12 @@ def _meta(soup, *names):
     return ""
 
 
-def _article_text(soup):
+def _article_text(soup, strict=False):
     records = list(_article_records(soup))
     record = records[0] if records else {}
-    title_node = soup.select_one("h1") or soup.select_one("h2.news-title, h2.article-title")
+    title_node = soup.select_one("h1") or soup.select_one("h2.news-title, h2.article-title, article h2")
+    if not title_node and strict:
+        title_node = soup.select_one("h2")
     title = str(record.get("headline") or _meta(soup, "og:title", "twitter:title")
                 or (title_node.get_text(" ", strip=True) if title_node else "")).strip()
     if len(title) < 12:
@@ -160,7 +181,9 @@ def _article_text(soup):
     # Legacy ASP.NET sites often use div/br instead of p tags.
     selectors = ("[itemprop='articleBody']", "#articleBody", "#newsContent", "#newsText",
                  ".news-detail", ".news-content", ".news-text", ".article-body", ".article-content",
-                 ".detail-content", ".content-detail", ".post-content", ".body-content", "article")
+                 ".detail-content", ".content-detail", ".post-content", ".body-content",
+                 ".article__body", ".article-detail", ".story-body", ".story-content",
+                 ".news-detail-content", ".newsDetail", ".newsContent", ".post-body", "article")
     for selector in selectors:
         for root in soup.select(selector):
             parts = [p.get_text(" ", strip=True) for p in root.select("p")
@@ -171,6 +194,8 @@ def _article_text(soup):
             body = "\n\n".join(dict.fromkeys(p for p in parts if p != title))
             if MIN_ARTICLE_CHARS <= len(body) <= MAX_ARTICLE_CHARS:
                 return title, body
+    if strict:
+        return None
     # A limited fallback for older layouts: collect substantial text paragraphs,
     # not navigation, headline listings or the entire homepage.
     parts = [p.get_text(" ", strip=True) for p in soup.select("p")
@@ -193,13 +218,13 @@ def _published_at(soup):
         except ValueError:
             pass
     # Date text close to the first article heading, never infer a date from an old link.
-    title = soup.select_one("h1")
+    title = soup.select_one("h1") or soup.select_one("h2")
     if title:
-        for item in list(title.find_all_next(["time", "h5", "span", "div"], limit=15)):
+        for item in list(title.find_all_next(["time", "h5", "span", "div", "p"], limit=15)):
             value = item.get_text(" ", strip=True)
             if len(value) > 80:
                 continue
-            match = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", value)
+            match = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", value)
             if match:
                 try:
                     day, month, year = map(int, match.groups())
@@ -224,10 +249,14 @@ def _fetch_site(spec, seen_ids):
     items = []
     print(f"Kurdish source {spec['name']}: {len(candidates)} candidate URLs.")
     now = datetime.now(timezone.utc)
+    reads = 0
     for url in candidates:
         news_id = "kurdish:" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
         if news_id in seen_ids:
             continue
+        if reads >= MAX_NEW_READS_PER_SITE:
+            break
+        reads += 1
         page = _read_html(url, spec["host"])
         if page is None:
             continue
@@ -235,7 +264,10 @@ def _fetch_site(spec, seen_ids):
         if published and (now - published > timedelta(hours=48) or published - now > timedelta(hours=1)):
             print(f"Kurdish source {spec['name']}: old/future article skipped.")
             continue
-        article = _article_text(page)
+        if spec.get("strict") and published is None:
+            print(f"Kurdish source {spec['name']}: unverified publication date; skipped.")
+            continue
+        article = _article_text(page, strict=spec.get("strict", False))
         if not article:
             print(f"Kurdish source {spec['name']}: article extraction failed.")
             continue
@@ -243,6 +275,7 @@ def _fetch_site(spec, seen_ids):
         items.append({
             "id": news_id, "source": "وێبسایتی کوردی",
             "source_type": "website", "source_name": spec["name"],
+            "source_language": spec.get("language", "ckb"),
             "source_published_at": published.isoformat() if published else None,
             "fetched_at": datetime.now(timezone.utc).isoformat(),
             "title": title, "content": body, "link": url, "image": "",
@@ -253,7 +286,7 @@ def _fetch_site(spec, seen_ids):
 
 def fetch_kurdish_news(seen_ids):
     found = []
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {pool.submit(_fetch_site, spec, seen_ids): spec for spec in SITES}
         for future in as_completed(futures):
             try:
