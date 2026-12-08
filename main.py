@@ -60,7 +60,14 @@ TELEGRAM_CHANNELS = [
     "ajMubasher",
     "SabrenNewss",
     "AJarabic_Now",
-    "standar_kurd"
+    "standar_kurd",
+    # Independent public publisher channels, not a bypass of website access controls.
+    "rudawdigital",
+    "nrttvofficial",
+    "avamediia",
+    "XendanWeb",
+    "payam_digital",
+    "basnewsmedia"
 ]
 
 def load_seen_ids():
@@ -359,11 +366,19 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
             channel_name = channel_title.get_text(" ", strip=True) if channel_title else channel_username
             messages = soup.find_all("div", class_="tgme_widget_message")
             
-            for msg in messages[-5:]:  # دوایین ٥ پەیام
+            for msg in messages[-20:]:  # bounded lookback to avoid losing busy-channel posts
                 text_div = msg.find("div", class_="tgme_widget_message_text")
                 if not text_div:
                     continue
                 content = text_div.get_text(separator="\n").strip()
+                stamp_node = msg.select_one("time[datetime]")
+                try:
+                    published = datetime.fromisoformat(stamp_node["datetime"].replace("Z", "+00:00"))
+                    age = datetime.now(timezone.utc) - published
+                    if age > timedelta(hours=48) or age < timedelta(minutes=-10):
+                        continue
+                except (TypeError, KeyError, ValueError):
+                    continue
                 
                 # وەرگرتنی لینکی پەیامەکە
                 data_post = msg.get("data-post", "")
@@ -374,7 +389,7 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
                         "id": post_id,
                         "source": f"تێلیگرام (@{channel_username})",
                         "source_type": "telegram",
-                        "source_published_at": (msg.select_one("time[datetime]").get("datetime") if msg.select_one("time[datetime]") else None),
+                        "source_published_at": published.isoformat(),
                         "fetched_at": datetime.now(timezone.utc).isoformat(),
                         "source_name": channel_name,
                         "title": "",
@@ -386,6 +401,7 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
                     })
     except Exception as e:
         print(f"Error fetching Telegram @{channel_username}: {e}")
+    print(f"Telegram @{channel_username}: {len(news_items)} new candidates.")
     return news_items
 
 def rewrite_with_gemini(raw_text):
@@ -1346,6 +1362,18 @@ def main():
     if dropped:
         print(f"Dropped {dropped} stale or blocked articles from the queue.")
         save_seen_ids(seen_ids)
+    # Relevance is evaluated uniformly for all newly collected items, before AI.
+    accepted = []
+    for candidate in new_items:
+        assessment = editorial.assess_relevance(candidate.get("title", ""), candidate.get("content", ""))
+        candidate["relevance"] = assessment
+        candidate["topics"] = assessment["topics"]
+        if assessment["regional_match"]:
+            accepted.append(candidate)
+        else:
+            print("Collection relevance rejected: " + source_key(candidate))
+    print(f"Collection relevance: {len(accepted)}/{len(new_items)} candidates accepted.")
+    new_items = accepted
     pending = merge_pending(state, new_items, seen_ids)
     for queued in pending:
         if "topics" not in queued:

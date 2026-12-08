@@ -1,0 +1,94 @@
+name: Collection regression tests
+on:
+  push:
+    branches: [fix/news-collection-relevance-20261208]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  collection-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements.txt
+      - run: python -m py_compile main.py editorial.py kurdish_sources.py international_sources.py international_article_text.py
+      - run: python -m unittest test_collection_regression -v
+      - name: Read-only live publisher smoke test
+        continue-on-error: true
+        timeout-minutes: 4
+        run: |
+          python - <<'PY'
+          import kurdish_sources as ks
+          from collections import Counter
+          items = ks.fetch_kurdish_news(set())
+          counts = Counter(item["source_name"] for item in items)
+          for spec in ks.SITES:
+              print("SOURCE_RESULT", spec["name"], counts[spec["name"]], "verified fresh articles")
+          PY
+      - name: Diagnose remaining public publisher layouts
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          python - <<'PY'
+          import re
+          import kurdish_sources as ks
+          from concurrent.futures import ThreadPoolExecutor
+          from bs4 import NavigableString
+          def inspect(spec):
+              name = spec["name"]
+              if name not in {"KNN","Westga News","Payam TV","ANF","NRT","BasNews","Xendan"}:
+                  return
+              page = ks._read_html(spec["url"], spec["host"])
+              if not page:
+                  return
+              urls = list(dict.fromkeys(u for a in page.select("a[href]") if (u := ks._article_url(a.get("href"), spec))))
+              print("DIAG", name, "url", urls[:1])
+              if not urls:
+                  print("DIAG", name, "public links", [a.get("href") for a in page.select("a[href]")[:30]])
+                  return
+              page = ks._read_html(urls[0], spec["host"])
+              if not page:
+                  return
+              for node in page.select("h1,h2")[:4]:
+                  print("DIAG", name, "heading", node.name, node.get("class"), "length", len(node.get_text(strip=True)))
+                  for root in list(node.parents)[:4]:
+                      print("DIAG", name, "ancestor", root.name, root.get("id"), root.get("class"), "paragraphs", len(root.select("p")), "br", len(root.select("br")), "links", len(root.select("a[href]")), "textlength", len(root.get_text(strip=True)))
+              for node in page.find_all(string=re.compile(r"\b20[12]\d\b"))[:20]:
+                  value = str(node).strip()
+                  if len(value) < 100 and node.parent.name not in ("script","style"):
+                      print("DIAG", name, "date-like", value[:90], node.parent.name, node.parent.get("class"))
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(inspect, ks.SITES))
+          PY
+      - name: Verify four publishers via public Telegram channels
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone, timedelta
+          from concurrent.futures import ThreadPoolExecutor
+          from main import fetch_telegram_public_channel
+          channels = {"Xendan":"XendanWeb","NRT":"nrttvofficial","AVA Media":"avamediia","BasNews":"basnewsmedia"}
+          def check(pair):
+              name, username = pair
+              items = fetch_telegram_public_channel(username, set())
+              fresh = []
+              for item in items:
+                  try:
+                      stamp = datetime.fromisoformat(item["source_published_at"].replace("Z","+00:00"))
+                      age = datetime.now(timezone.utc) - stamp
+                      if timedelta(minutes=-10) <= age <= timedelta(hours=48):
+                          fresh.append(item)
+                  except (KeyError, TypeError, ValueError, AttributeError):
+                      continue
+              print("ALTERNATE_RESULT", name, len(items), "candidates", len(fresh), "fresh")
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(check, channels.items()))
+          PY

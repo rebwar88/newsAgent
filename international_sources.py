@@ -126,8 +126,7 @@ def is_relevant(title, summary=""):
         "iran", "syria", "turkey", "saudi_arabia", "jordan",
         "middle_east", "islamic_world",
     }
-    return bool(set(editorial.match_topics(str(title or "") + " " + str(summary or "")))
-                & allowed_topics)
+    return editorial.assess_relevance(title, summary)["regional_match"]
 
 def _site_allowed(url, domains):
     host = (urlparse(url).hostname or "").lower()
@@ -182,7 +181,7 @@ def _item(entry, spec, now):
         description = ""
     else:
         description = _clean_excerpt(entry.get("summary") or entry.get("description"))
-    if len(title) < 16 or not is_relevant(title, description):
+    if len(title) < 12 or not is_relevant(title, description):
         return None
     published = _published_at(entry, now)
     if published is False:
@@ -192,12 +191,11 @@ def _item(entry, spec, now):
     if spec["kind"] == "google" and len(title) < 75:
         return None
     body = description or title
-    if len(body) < 60:
+    if len(body) < 12:
         return None
     link = str(entry.get("link"))
     # Avoid repeating a short headline verbatim as a fake long "summary".
-    if description and description.strip(" .") == title.strip(" ."):
-        return None
+    # A short RSS excerpt is discovery only; direct publisher evidence is still mandatory.
     author = str(entry.get("author") or "").strip()[:140]
     identity = hashlib.sha256((spec["name"] + "\n" + link).encode("utf-8")).hexdigest()[:24]
     return {
@@ -291,10 +289,13 @@ def fetch_international_news(seen_ids, now=None, state=None):
     awaiting = {str(x.get("id")) for x in state.get("pending_items", [])
                 if isinstance(x, dict) and x.get("international_full_evidence")}
     eligible = []
+    discovery_only = 0
     queued_ids = set()
     for item in results:
-        if (not can_read_full_article(item) or item["id"] in awaiting or
-                item["id"] in queued_ids):
+        if not can_read_full_article(item):
+            discovery_only += 1
+            continue
+        if item["id"] in awaiting or item["id"] in queued_ids:
             continue
         queued_ids.add(item["id"])
         last = recent_failed.get(item["id"])
@@ -305,6 +306,7 @@ def fetch_international_news(seen_ids, now=None, state=None):
             except (TypeError, ValueError):
                 pass
         eligible.append(item)
+    print(f"International discovery-only entries: {discovery_only}; direct candidates: {len(eligible)}.")
     # Allocate at most one new article per desk per round, preventing a busy
     # publisher from exhausting every full-page request during a hot conflict.
     per_desk = {}
@@ -320,13 +322,20 @@ def fetch_international_news(seen_ids, now=None, state=None):
             if len(scheduled) >= MAX_FULL_PAGES_PER_POLL:
                 break
     complete = []
-    for item in scheduled:
-        enriched = enrich_international_item(item)
-        if enriched is not None:
-            complete.append(enriched)
-            recent_failed.pop(item["id"], None)
-        else:
-            recent_failed[item["id"]] = now.isoformat()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = {pool.submit(enrich_international_item, item): item for item in scheduled}
+        for job in as_completed(jobs):
+            item = jobs[job]
+            try:
+                enriched = job.result()
+            except Exception as exc:
+                print(f"International article {item['source_name']}: {type(exc).__name__}.")
+                enriched = None
+            if enriched is not None:
+                complete.append(enriched)
+                recent_failed.pop(item["id"], None)
+            else:
+                recent_failed[item["id"]] = now.isoformat()
 
     # Prevent indefinite state growth, no full copyrighted article content here.
     recent_failed_keys = sorted(recent_failed, key=lambda k: recent_failed[k])
