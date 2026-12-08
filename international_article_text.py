@@ -34,6 +34,9 @@ PUBLISHER_CONTENT_SELECTORS = {
     "aljazeera.com": (".wysiwyg.wysiwyg--all-content",),
     "france24.com": (".t-content__body",),
     "iranintl.com": ("div.blocks",),
+    "middleeasteye.net": (".field--name-body", ".article-body"),
+    "dw.com": ("[data-testid='rich-text']", ".rich-text"),
+    "al-monitor.com": (".article-body", ".field--name-body"),
 }
 CONTENT_SELECTORS = (
     "article .article-body",
@@ -79,61 +82,70 @@ def _robots_allowed(host, path):
         return False
 
 
+def _substantive(parts, structured=False):
+    text = "\n\n".join(parts).strip()
+    return (MIN_REPORT_CHARS <= len(text) <= MAX_SOURCE_CHARS and
+            len(text.split()) >= MIN_REPORT_WORDS and
+            (structured or len(parts) >= MIN_REPORT_PARAGRAPHS))
+
+
+def _article_records(value):
+    if isinstance(value, dict):
+        kinds = value.get("@type", [])
+        kinds = [kinds] if isinstance(kinds, str) else kinds
+        if isinstance(kinds, list) and any(k in ("NewsArticle", "Article", "ReportageNewsArticle") for k in kinds):
+            yield value
+        for child in value.get("@graph", []):
+            yield from _article_records(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _article_records(child)
+
+
 def _paragraphs_from_html(raw_html, site_host=""):
     soup = BeautifulSoup(raw_html, "html.parser")
-    # JSON-LD full article evidence, when publisher explicitly offers it.
     for node in soup.select("script[type='application/ld+json']"):
         try:
             parsed = json.loads(node.string or node.get_text())
+            for record in _article_records(parsed):
+                # An explicitly non-free article is not eligible.
+                if record.get("isAccessibleForFree") in (False, "false", "False"):
+                    return []
+                body = record.get("articleBody")
+                if isinstance(body, str):
+                    parts = [part.strip() for part in re.split(r"\n+", body) if part.strip()]
+                    if _substantive(parts, structured=True):
+                        return parts
         except (ValueError, TypeError):
             continue
-        records = parsed if isinstance(parsed, list) else [parsed]
-        for record in records:
-            if isinstance(record, dict) and isinstance(record.get("@graph"), list):
-                records = records + record["@graph"]
-        for record in records:
-            if not isinstance(record, dict):
-                continue
-            if record.get("@type") not in ("NewsArticle", "Article", "ReportageNewsArticle"):
-                continue
-            body = record.get("articleBody")
-            if isinstance(body, str) and len(body) > MIN_REPORT_CHARS:
-                return [part.strip() for part in re.split(r"\n{2,}", body)
-                        if part.strip()][:30]
     site_selectors = next((selectors for domain, selectors in PUBLISHER_CONTENT_SELECTORS.items()
                            if site_host == domain or site_host.endswith("." + domain)), ())
     for selector in site_selectors + CONTENT_SELECTORS:
-        root = soup.select_one(selector)
-        if not root:
-            continue
-        for bad in root.select(
-            "script, style, nav, header, footer, aside, form, figure, figcaption, "
-            ".related, .share, .social, .newsletter, .advertisement, .ad-container, "
-            ".byline, .author, .date, .tags"
-        ):
-            bad.decompose()
-        parts = []
-        for p in root.select("p"):
-            text = " ".join(p.get_text(" ", strip=True).split())
-            if len(text) >= 35 and text not in parts:
-                parts.append(text)
-        if parts:
-            return parts[:48]
+        for node in soup.select(selector)[:3]:
+            root = BeautifulSoup(str(node), "html.parser")
+            for bad in root.select(
+                "script, style, nav, header, footer, aside, figure, figcaption, "
+                ".related, .share, .social, .newsletter, .advertisement, .ad-container, "
+                ".byline, .author, .date, .tags"
+            ):
+                bad.decompose()
+            parts = []
+            for p in root.select("p"):
+                text = " ".join(p.get_text(" ", strip=True).split())
+                if len(text) >= 35 and text not in parts:
+                    parts.append(text)
+            # Don't let an incomplete first selector mask a valid article body.
+            if _substantive(parts):
+                return parts
     return []
 
 
 def full_story_text(html, site_host=""):
-    """Only return substantive article evidence, not a short live update."""
+    """Return substantive accessible evidence; never truncate or pass snippets."""
     paragraphs = _paragraphs_from_html(html, site_host=site_host)
-    text = "\n\n".join(paragraphs).strip()
-    # Never silently truncate the publisher report and call it complete.
-    if len(text) > MAX_SOURCE_CHARS:
+    if not paragraphs:
         return None
-    words = re.findall(r"\S+", text)
-    if (len(paragraphs) < MIN_REPORT_PARAGRAPHS or
-            len(words) < MIN_REPORT_WORDS or len(text) < MIN_REPORT_CHARS):
-        return None
-    return text
+    return "\n\n".join(paragraphs).strip()
 
 
 def can_read_full_article(item, approved_domains=DEFAULT_APPROVED_DOMAINS):

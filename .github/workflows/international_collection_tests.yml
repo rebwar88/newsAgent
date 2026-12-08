@@ -1,0 +1,28 @@
+name: International collection checks
+on:
+  push:
+    branches: [fix/international-collection-20261208]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  international:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements.txt
+      - run: python -m py_compile international_sources.py international_article_text.py
+      - run: python -m unittest test_collection_regression test_international_collection -v
+      - name: Read-only live international publisher test
+        run: |
+          python - <<'PY'
+          import international_sources as ins
+          from collections import Counter
+          state = {}
+          items = ins.fetch_international_news(set(), state=state)
+          print("VERIFIED_COMPLETE", len(items), dict(Counter(item["source_name"] for item in items)))
+          PY
