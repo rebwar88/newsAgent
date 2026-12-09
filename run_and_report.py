@@ -12,7 +12,7 @@ import requests
 
 
 def redact(value):
-    for name in ("GEMINI_API_KEY", "OPENROUTER_API_KEY", "APIFY_TOKEN", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_LOG_CHAT_ID", "PAYAM_AGGREGATOR_INGEST_TOKEN", "DASHBOARD_NEWS_API_KEY", "NEWSAGENT_JSON_KEY"):
+    for name in ("GEMINI_API_KEY", "OPENROUTER_API_KEY", "APIFY_TOKEN", "GOVERNMENT_APIFY_TOKEN", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_LOG_CHAT_ID", "PAYAM_AGGREGATOR_INGEST_TOKEN", "DASHBOARD_NEWS_API_KEY", "NEWSAGENT_JSON_KEY"):
         secret = os.getenv(name, "")
         if secret:
             value = value.replace(secret, "[REDACTED]")
@@ -30,6 +30,7 @@ def private_summary(value):
         r"Collection relevance: \d+/\d+ candidates accepted\.",
         r"Completed run\. Prepared \d+ articles for independent delivery\.",
         r"Encrypted JSON checkpoint ready\.",
+        r'GOVERNMENT_APIFY_HEALTH [A-Za-z0-9_~ .,:{}"+\-]+',
         r"Private state initialization failed: [A-Za-z_][A-Za-z0-9_]*",
         r"DISTRIBUTION_COUNTS \{[A-Za-z0-9_\" :,{}]+\}",
         r"DISTRIBUTION_PENDING \{[A-Za-z0-9_\" :,{}]+\}",

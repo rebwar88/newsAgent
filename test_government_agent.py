@@ -1,0 +1,110 @@
+import json
+import os
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch, Mock
+
+import government_agent as gov
+
+NOW = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
+PAGE = "https://www.facebook.com/TestOfficialAgency"
+REGISTRY = json.dumps([{"url": PAGE, "name": "Official test agency"}])
+
+class GovernmentTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {"GOVERNMENT_AGENT_ENABLED":"true",
+            "GOVERNMENT_APIFY_AUTHORIZED":"true","GOVERNMENT_APIFY_TOKEN":"fixture-government",
+            "GOVERNMENT_FACEBOOK_PAGES":REGISTRY,"GOVERNMENT_APIFY_INTERVAL_MINUTES":"120"})
+        env.start()
+        self.addCleanup(env.stop)
+        settings = patch.multiple(gov.media, APIFY_TOKEN="fixture-media",
+                                  FACEBOOK_PAGE_URLS=["https://www.facebook.com/MediaFixture"])
+        settings.start()
+        self.addCleanup(settings.stop)
+
+    def row(self, **updates):
+        item = {"input_url": PAGE, "postId":"official-1",
+                "url":PAGE+"/posts/official-1", "published_at":NOW.isoformat(),
+                "text":"بيان رسمي: قرارات مجلس الوزراء بشأن الموازنة العامة ورواتب الموظفين في العراق.",
+                "source_name":"untrusted display name"}
+        item.update(updates)
+        return item
+
+    def test_disabled_or_unauthorized_no_request(self):
+        for key in ("GOVERNMENT_AGENT_ENABLED", "GOVERNMENT_APIFY_AUTHORIZED"):
+            with patch.dict(os.environ,{key:"false"}), patch.object(gov.requests,"post") as request:
+                self.assertEqual(gov.fetch_government_news(set(),{},Mock(),NOW),[])
+                request.assert_not_called()
+
+    def test_no_fallback_if_missing_or_shared_token(self):
+        for token in ("", "fixture-media"):
+            with patch.dict(os.environ,{"GOVERNMENT_APIFY_TOKEN":token}), patch.object(gov.requests,"post") as request:
+                self.assertEqual(gov.fetch_government_news(set(),{},Mock(),NOW),[])
+                request.assert_not_called()
+
+    def test_reject_media_overlap_and_non_facebook(self):
+        for page in ("https://www.facebook.com/MediaFixture","https://facebook.com.example.com/Agency"):
+            with patch.dict(os.environ,{"GOVERNMENT_FACEBOOK_PAGES":json.dumps([{"url":page,"name":"test"}])}), patch.object(gov.requests,"post") as request:
+                self.assertEqual(gov.fetch_government_news(set(),{},Mock(),NOW),[])
+                request.assert_not_called()
+
+    def test_separate_key_store_budget_and_intake(self):
+        state={"last_apify_at":NOW.isoformat(),"apify_filtered_cursor":7}
+        response=Mock(ok=True)
+        response.json.return_value=[self.row(),self.row(),self.row(postId="old",published_at=(NOW-timedelta(days=1)).isoformat()),
+            self.row(postId="foreign",input_url="https://www.facebook.com/OtherAgency"),
+            self.row(postId="courtesy",text="بيان تهنئة بمناسبة عيد الميلاد مع أطيب التمنيات لجميع المواطنين")]
+        called=[]
+        def checkpoint():
+            called.append(state["government_apify_budget"]["month_cents"])
+        with patch.object(gov.requests,"post",return_value=response) as request:
+            result=gov.fetch_government_news(set(),state,checkpoint,NOW)
+            self.assertEqual(len(result),1)
+            self.assertEqual(result[0]["source_name"],"Official test agency")
+            self.assertTrue(result[0]["government_official"])
+            self.assertEqual(result[0]["source_type"],"facebook")
+            self.assertEqual(result[0]["id"],"fb:official-1")
+            self.assertEqual(called,[1])
+            self.assertEqual(request.call_args.kwargs["headers"]["Authorization"],"Bearer fixture-government")
+            self.assertEqual(request.call_args.kwargs["json"]["monitorStoreName"],gov.STORE_NAME)
+            self.assertEqual(request.call_args.kwargs["params"]["maxTotalChargeUsd"],.01)
+            self.assertEqual(state["apify_filtered_cursor"],7)
+            self.assertEqual(state["government_apify_health"]["unseen"],1)
+            self.assertEqual(gov.fetch_government_news(set(),state,checkpoint,NOW+timedelta(minutes=5)),[])
+            request.assert_called_once()
+
+    def test_budget_limit(self):
+        for field in ("month_cents","day_cents"):
+            ledger={"month":"2026-12","day":"2026-12-09","month_cents":0,"day_cents":0}
+            ledger[field]=gov.MONTHLY_CENTS if field=="month_cents" else gov.DAILY_CENTS
+            with patch.object(gov.requests,"post") as request:
+                state={"government_apify_budget":ledger}
+                self.assertEqual(gov.fetch_government_news(set(),state,Mock(),NOW),[])
+                request.assert_not_called()
+                self.assertEqual(state["government_apify_health"]["status"],"budget_limit")
+
+    def test_checkpoint_failure_blocks_request(self):
+        with patch.object(gov.requests,"post") as request:
+            with self.assertRaises(RuntimeError):
+                gov.fetch_government_news(set(),{},Mock(side_effect=RuntimeError("disk failed")),NOW)
+            request.assert_not_called()
+
+    def test_http_error_no_retry_and_no_secret_log(self):
+        state={}
+        response=Mock(ok=False,status_code=403)
+        response.json.return_value={"error":{"type":"forbidden","message":"fixture-government"}}
+        with patch.object(gov.requests,"post",return_value=response) as request:
+            self.assertEqual(gov.fetch_government_news(set(),state,Mock(),NOW),[])
+            self.assertEqual(state["government_apify_health"]["http_status"],403)
+            self.assertNotIn("fixture-government",str(state))
+            self.assertEqual(gov.fetch_government_news(set(),state,Mock(),NOW+timedelta(minutes=5)),[])
+            request.assert_called_once()
+
+    def test_seen_ids_are_shared(self):
+        response=Mock(ok=True)
+        response.json.return_value=[self.row()]
+        with patch.object(gov.requests,"post",return_value=response):
+            self.assertEqual(gov.fetch_government_news({"fb:official-1"},{},Mock(),NOW),[])
+
+if __name__=="__main__":
+    unittest.main()
