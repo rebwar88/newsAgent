@@ -131,9 +131,16 @@ def choose_batch(sources, pages, now, cursor):
     width = 10 if len(finance) == 2 else 3
     count = min(width - len(finance), len(ordinary))
     rotated = ordinary[cursor % len(ordinary):] + ordinary[:cursor % len(ordinary)] if ordinary else []
+    important = {"page:kurdistan","page:iraqipresidency.media","page:iraqgovspox","page:krg.moi.official",
+                 "page:ministry.of.interior.iraq","page:mod.mil.iq","page:krg.mopa.official"}
     def age(k):
         last = stamp(pages.get(k, {}).get("last_attempt"))
-        return (now-last).total_seconds() if last else float("inf")
+        if not last:
+            return float("inf")
+        recent = stamp(pages.get(k, {}).get("last_returned_at"))
+        # Bounded bonus gives active/important pages an earlier turn, without starving others.
+        bonus = (1800 if k in important else 0) + (1800 if recent and now-recent < timedelta(hours=6) else 0)
+        return (now-last).total_seconds()+bonus
     # Reserve at most two slots for saturated pages so recovery cannot starve other pages.
     recovery = sorted([k for k in rotated if pages.get(k, {}).get("needs_recovery")], key=age, reverse=True)
     # Never let retries displace pages that have not yet been attempted.
@@ -173,9 +180,8 @@ def safe_post(raw, key, source, now):
         return "filtered", item
     if len(text) >= 30 and (source["finance_priority"] or official_statement(text)):
         return "news", item
-    if images or raw.get("type") in ("photo","album","video") or len(text) < 30:
-        return "review", item
-    return "filtered", item
+    # Do not silently discard unfamiliar government wording or image notices.
+    return "review", item
 
 
 def fetch_government_news(seen, state, checkpoint, now=None):
@@ -318,7 +324,8 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         pages[k]["last_response_at"]=now.isoformat()
         pages[k]["needs_recovery"]=saturated or bool(invalid) or k not in returned_pages
     state["government_apify_cursor"]=next_cursor
-    health(state,now,"ok",returned=len(rows),unseen=len(items),invalid_rows=invalid,
+    overdue = sum(not pages.get(k,{}).get("last_attempt") or now-stamp(pages[k]["last_attempt"]) > timedelta(hours=12) for k in sources)
+    health(state,now,"ok",returned=len(rows),unseen=len(items),invalid_rows=invalid,overdue_pages=overdue,
            saturated=saturated,confirmed_returning_pages=len(returned_pages),
            recovery_pages=sum(bool(pages.get(k,{}).get("needs_recovery")) for k in sources),
            review_pending=len(review),next_cursor=next_cursor,**metrics)
