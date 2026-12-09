@@ -53,8 +53,8 @@ class GovernmentTests(unittest.TestCase):
 
     def test_separate_key_store_budget_and_intake(self):
         state={"last_apify_at":NOW.isoformat(),"apify_filtered_cursor":7}
-        response=Mock(ok=True)
-        response.json.return_value=[self.row(),self.row(),self.row(postId="old",published_at=(NOW-timedelta(days=1)).isoformat()),
+        response=Mock(ok=True,status_code=200)
+        response.json.return_value=[self.row(),self.row(),self.row(postId="old",published_at=(NOW-timedelta(days=3)).isoformat()),
             self.row(postId="foreign",input_url="https://www.facebook.com/OtherAgency"),
             self.row(postId="courtesy",text="بيان تهنئة بمناسبة عيد الميلاد مع أطيب التمنيات لجميع المواطنين")]
         called=[]
@@ -67,9 +67,11 @@ class GovernmentTests(unittest.TestCase):
             self.assertTrue(result[0]["government_official"])
             self.assertEqual(result[0]["source_type"],"facebook")
             self.assertEqual(result[0]["id"],"fb:official-1")
-            self.assertEqual(called,[1])
+            self.assertEqual(called,[1,1])
             self.assertEqual(request.call_args.kwargs["headers"]["Authorization"],"Bearer fixture-government")
             self.assertEqual(request.call_args.kwargs["json"]["monitorStoreName"],gov.STORE_NAME)
+            self.assertFalse(request.call_args.kwargs["json"]["monitorMode"])
+            self.assertEqual(state["pending_items"][0]["id"],"fb:official-1")
             self.assertEqual(request.call_args.kwargs["params"]["maxTotalChargeUsd"],.01)
             self.assertEqual(state["apify_filtered_cursor"],7)
             self.assertEqual(state["government_apify_health"]["unseen"],1)
@@ -104,7 +106,7 @@ class GovernmentTests(unittest.TestCase):
             request.assert_called_once()
 
     def test_seen_ids_are_shared(self):
-        response=Mock(ok=True)
+        response=Mock(ok=True,status_code=200)
         response.json.return_value=[self.row()]
         with patch.object(gov.requests,"post",return_value=response):
             self.assertEqual(gov.fetch_government_news({"fb:official-1"},{},Mock(),NOW),[])
