@@ -160,7 +160,9 @@ def fetch_government_news(seen, state, checkpoint, now=None):
     finance = [key for key in sources if sources[key].get("finance_priority")]
     ordinary = [key for key in sources if key not in finance]
     cursor = cursor % len(ordinary) if ordinary else 0
-    batch_size = 8 if len(finance) == 2 else 3
+    # With the expanded registry, eight rotating slots cover up to forty
+    # ordinary pages in five successful batches. Preserve request/item caps.
+    batch_size = 10 if len(finance) == 2 else 3
     batch = finance[:2] + [ordinary[(cursor+i) % len(ordinary)]
                            for i in range(min(batch_size-len(finance[:2]),len(ordinary)))]
     next_cursor = (cursor+len(batch)-len(finance[:2])) % len(ordinary) if ordinary else 0
