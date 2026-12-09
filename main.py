@@ -19,6 +19,7 @@ from international_sources import fetch_international_news
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
 from apify_facebook import fetch_facebook_via_apify
+from government_agent import fetch_government_news
 from facebook_public import fetch_facebook_public_posts, discover_public_page_posts, FACEBOOK_PAGE_SHARE_URLS
 
 # ================= Configuration =================
@@ -819,6 +820,8 @@ def publication_source(item):
             name = urlparse(item.get("link") or "").hostname or source
     name = " ".join(str(name).split())[:150] or "نەناسراو"
     prefix = {"telegram": "تلگرامی", "facebook": "پەیجی", "website": "سایتی"}.get(kind, "سایتی")
+    if item.get("government_official") is True:
+        prefix = "ڕاگەیەندراوی فەرمی"
     return f"{prefix} - {name}"
 
 
@@ -1454,7 +1457,17 @@ def run_agent():
     new_items.extend(fetch_kurdish_news(seen_ids))
     for ch in TELEGRAM_CHANNELS:
         new_items.extend(fetch_telegram_public_channel(ch, seen_ids))
+    media_last = state.get("last_apify_at")
     new_items.extend(fetch_facebook_via_apify(seen_ids, state))
+    # Keep at most one paid Actor invocation in each workflow. Government is
+    # independently due; media failures never trigger a second-account fallback.
+    if state.get("last_apify_at") == media_last:
+        def government_checkpoint():
+            if PRIVATE_STORE is not None:
+                PRIVATE_STORE.durable_checkpoint()
+            else:
+                save_publication_state(state)
+        new_items.extend(fetch_government_news(seen_ids, state, government_checkpoint))
     dropped = prune_pending(state, seen_ids)
     if dropped:
         print(f"Dropped {dropped} stale or blocked articles from the queue.")
