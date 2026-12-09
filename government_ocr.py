@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -37,11 +38,12 @@ def read_image(url, path):
             if r.status_code!=200 or r.headers.get("Content-Type","").split(";")[0].lower() not in ("image/jpeg","image/png","image/webp"):
                 raise ValueError("image response rejected")
             size=0
+            deadline=time.monotonic()+15
             with path.open("wb") as f:
                 for chunk in r.iter_content(65536):
                     size+=len(chunk)
-                    if size>MAX_BYTES:
-                        raise ValueError("image byte limit")
+                    if size>MAX_BYTES or time.monotonic()>deadline:
+                        raise ValueError("image size or time limit")
                     f.write(chunk)
     # Decode and normalize before invoking Tesseract; reject oversized/decompression bombs.
     from PIL import Image
