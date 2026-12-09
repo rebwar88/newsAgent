@@ -1,7 +1,7 @@
 name: TopAPI selection checks
 on:
   push:
-    branches: [fix/topapi-only-20261209, feat/government-intelligence-20261209, feat/government-source-registry-20261209, feat/finance-priority-20261209, feat/krg-ministry-registry-20261209, feat/federal-krg-registry-20261209, feat/smart-government-monitor-20261209]
+    branches: [fix/topapi-only-20261209, feat/government-intelligence-20261209, feat/government-source-registry-20261209, feat/finance-priority-20261209, feat/krg-ministry-registry-20261209, feat/federal-krg-registry-20261209, feat/smart-government-monitor-20261209, feat/government-ocr-readiness-20261209]
   pull_request:
     branches: [main]
 permissions:
@@ -9,12 +9,35 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
       - run: pip install -r requirements.txt -r requirements-json.txt
-      - run: python -m py_compile apify_facebook.py finance_sources.py government_agent.py main.py run_and_report.py dashboard_export.py
-      - run: python -m unittest test_finance_sources test_distribution_engine test_government_agent test_topapi_only test_collection_regression test_international_collection -v
+      - run: python -m py_compile apify_facebook.py finance_sources.py government_agent.py government_ocr.py government_review_admin.py government_readiness.py main.py run_and_report.py dashboard_export.py
+      - run: python -m unittest test_government_ocr test_finance_sources test_distribution_engine test_government_agent test_topapi_only test_collection_regression test_international_collection -v
+
+      - name: Offline OCR engine smoke test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng tesseract-ocr-script-arab fonts-dejavu-core
+          pip install 'Pillow>=10,<13'
+          python - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          import subprocess
+          import tempfile
+          from pathlib import Path
+          from government_ocr import parse_tsv
+          with tempfile.TemporaryDirectory() as tmp:
+              path = Path(tmp) / "fixture.png"
+              im = Image.new("RGB", (1100, 240), "white")
+              font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 50)
+              ImageDraw.Draw(im).text((30, 60), "OFFICIAL NOTICE 12345", font=font, fill="black")
+              im.save(path)
+              output = subprocess.run(["tesseract", str(path), "stdout", "-l", "script/Arabic+eng", "--oem", "1", "--psm", "6", "tsv"], check=True, capture_output=True, timeout=22)
+              text, confidence = parse_tsv(output.stdout.decode())
+              assert "12345" in text and "NOTICE" in text.upper(), "OCR smoke fixture failed"
+              print("Offline OCR engine smoke passed")
+          PY

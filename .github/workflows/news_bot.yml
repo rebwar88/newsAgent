@@ -61,8 +61,17 @@ jobs:
         if: vars.INDEPENDENT_DISTRIBUTION_ENABLED == 'true'
         run: pip install -r requirements-json.txt
 
+      - name: Install offline government OCR
+        if: vars.INDEPENDENT_DISTRIBUTION_ENABLED == 'true' && vars.GOVERNMENT_AGENT_ENABLED == 'true'
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng tesseract-ocr-script-arab
+          pip install 'Pillow>=10,<13'
+          tesseract --list-langs
+
       - name: Validate Python syntax
-        run: python -m py_compile main.py run_and_report.py dashboard_export.py
+        run: python -m py_compile main.py run_and_report.py dashboard_export.py government_ocr.py
 
       - name: Execute News Automation Script
         env:

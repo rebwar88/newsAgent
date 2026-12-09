@@ -178,6 +178,9 @@ def safe_post(raw, key, source, now):
     courtesy = any(normalize(k) in norm for k in COURTESY) and not any(normalize(k) in norm for k in STRONG)
     if courtesy:
         return "filtered", item
+    # A brief caption with an attached image may omit the actual statement.
+    if images and len(text)<250:
+        return "review", item
     if len(text) >= 30 and (source["finance_priority"] or official_statement(text)):
         return "news", item
     # Do not silently discard unfamiliar government wording or image notices.
