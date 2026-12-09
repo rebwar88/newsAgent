@@ -20,6 +20,7 @@ from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
 from apify_facebook import fetch_facebook_via_apify
 from government_agent import fetch_government_news
+from finance_sources import fetch_krg_finance, mark_iraq_finance, priority as finance_priority, IRAQ_CHANNEL
 from facebook_public import fetch_facebook_public_posts, discover_public_page_posts, FACEBOOK_PAGE_SHARE_URLS
 
 # ================= Configuration =================
@@ -136,6 +137,8 @@ def save_publication_state(state):
     atomic_json_write(PUBLISH_STATE_FILE, state)
 
 def is_breaking(item):
+    if finance_priority(item):
+        return True
     text = (item.get("title", "") + " " + item.get("content", ""))[:350]
     return bool(re.search(r"(?i)(?:^|[\s:!🚨🔴])(?:breaking(?: news)?|urgent|عاجل|بەپەلە|فوری)(?:[\s:!🚨🔴]|$)", text))
 
@@ -855,6 +858,8 @@ def publication_credit(item):
             if stamp.tzinfo is None:
                 continue  # Do not guess the source timezone.
             local = stamp.astimezone(timezone(timedelta(hours=3)))
+            if value == item.get("source_published_at") and item.get("source_date_precision") == "day":
+                return label + "\nبەرواری بڵاوکردنەوە لە سەرچاوە: " + local.strftime("%d/%m/%Y")
             return label + "\n" + caption + ": " + local.strftime("%d/%m/%Y - %H:%M") + " (کاتی عێراق)"
         except (ValueError, TypeError, OverflowError):
             continue
@@ -1165,6 +1170,10 @@ def choose_pending(items, state, attempted):
                   and item["telegram_delivery"].get("sent") in (1, 2)]
     if unfinished:
         return unfinished[0]
+    # Verified finance statements precede ordinary source turns in both modes.
+    finance = [item for item in available if finance_priority(item)]
+    if finance:
+        return min(finance, key=lambda item: item.get("source_published_at") or item.get("fetched_at") or "")
     if INDEPENDENT_DISTRIBUTION:
         # Breaking news has global priority rather than waiting behind a quiet source.
         urgent = [item for item in available if is_breaking(item)]
@@ -1452,7 +1461,10 @@ def run_agent():
         sync_pending_aggregator_news(state, [])
         if not AGGREGATOR_SYNC_ONLY:
             retry_pending_dashboard_news(state)
-    new_items = fetch_rss_news(seen_ids)
+    # Free direct sources run first; they do not need an Apify account.
+    new_items = fetch_krg_finance(seen_ids)
+    new_items.extend(mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
+    new_items.extend(fetch_rss_news(seen_ids))
     new_items.extend(fetch_international_news(seen_ids, state=state))
     new_items.extend(fetch_kurdish_news(seen_ids))
     for ch in TELEGRAM_CHANNELS:
@@ -1478,7 +1490,10 @@ def run_agent():
         assessment = editorial.assess_relevance(candidate.get("title", ""), candidate.get("content", ""))
         candidate["relevance"] = assessment
         candidate["topics"] = assessment["topics"]
-        if assessment["regional_match"]:
+        if finance_priority(candidate):
+            candidate["topics"] = sorted(set(candidate["topics"]) | {"official-finance"})
+            accepted.append(candidate)
+        elif assessment["regional_match"]:
             accepted.append(candidate)
         else:
             print("Collection relevance rejected: " + source_key(candidate))
@@ -1528,6 +1543,7 @@ def run_agent():
         delivery = item.get("telegram_delivery") or {}
         resuming_long_story = isinstance(delivery, dict) and delivery.get("sent") in (1, 2)
         interval = (timedelta(0) if INDEPENDENT_DISTRIBUTION or AGGREGATOR_SYNC_ONLY or resuming_long_story
+                    else min(adaptive_interval(len(pending)), timedelta(seconds=8)) if finance_priority(item)
                     else adaptive_interval(len(pending)))
         now = datetime.now(timezone.utc)
         last = state.get("last_published_at") or state.get("last_normal_at")
