@@ -87,7 +87,7 @@ def registry():
         if key in result:
             continue  # retain the evidence-backed source identity
         result[key] = {"url": entry["url"], "name": name.strip(),
-                       "finance_priority": entry.get("priority") == "finance" and key == "page:mof.gov.iq"}
+                       "finance_priority": entry.get("priority") == "finance" and key in ("page:mof.gov.iq", "page:mof.krg")}
     if len(result) > 50:
         raise ValueError("registry exceeds 50 pages")
     return result
