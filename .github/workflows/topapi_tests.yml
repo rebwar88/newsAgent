@@ -1,0 +1,20 @@
+name: TopAPI selection checks
+on:
+  push:
+    branches: [fix/topapi-only-20261209]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements.txt
+      - run: python -m py_compile apify_facebook.py dashboard_export.py
+      - run: python -m unittest test_topapi_only test_collection_regression test_international_collection -v

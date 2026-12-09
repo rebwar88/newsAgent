@@ -107,6 +107,8 @@ def article_view(item, published=False):
 payload["articles"] = [article_view(item) for item in publication.get("pending_items", []) if isinstance(item, dict)]
 payload["recent_articles"] = [article_view(item, True) for item in reversed(publication.get("recent_articles", [])[-60:]) if isinstance(item, dict)]
 payload["pending_count"] = len(payload["articles"])
+apify = publication.get("apify_health") or {}
+payload["apify_health"] = {k: apify[k] for k in ("actor", "checked_at", "status", "pages", "max_items", "max_charge_usd", "http_status", "error_type", "returned", "unseen", "next_cursor") if k in apify}
 payload["snapshot_at"] = datetime.now(timezone.utc).isoformat()
 payload["gemini_blocked_until"] = publication.get("quota_blocked_until")
 
