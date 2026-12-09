@@ -136,7 +136,8 @@ def choose_batch(sources, pages, now, cursor):
         return (now-last).total_seconds() if last else float("inf")
     # Reserve at most two slots for saturated pages so recovery cannot starve other pages.
     recovery = sorted([k for k in rotated if pages.get(k, {}).get("needs_recovery")], key=age, reverse=True)
-    selected = recovery[:min(2, max(0, count-1))]
+    # Never let retries displace pages that have not yet been attempted.
+    selected = [] if any(not pages.get(k,{}).get("last_attempt") for k in ordinary) else recovery[:min(2,max(0,count-1))]
     remaining = [k for k in rotated if k not in selected]
     remaining.sort(key=age, reverse=True)
     selected += remaining[:count-len(selected)]
