@@ -87,7 +87,7 @@ def registry():
         if key in result:
             continue  # retain the evidence-backed source identity
         result[key] = {"url": entry["url"], "name": name.strip(),
-                       "finance_priority": entry.get("priority") == "finance" and key == "page:mof.gov.iq"}
+                       "finance_priority": entry.get("priority") == "finance" and key in ("page:mof.gov.iq", "page:mof.krg")}
     if len(result) > 50:
         raise ValueError("registry exceeds 50 pages")
     return result
@@ -155,12 +155,14 @@ def fetch_government_news(seen, state, checkpoint, now=None):
     if month_used + MAX_CENTS > MONTHLY_CENTS or day_used + MAX_CENTS > DAILY_CENTS:
         health(state, now, "budget_limit", reserved_month_cents=month_used, reserved_day_cents=day_used)
         return []
-    # Finance gets one permanent slot; the remaining slots rotate fairly.
+    # Both finance ministries receive permanent slots. Widen the rotation
+    # when both are configured so ordinary sources are not starved.
     finance = [key for key in sources if sources[key].get("finance_priority")]
     ordinary = [key for key in sources if key not in finance]
     cursor = cursor % len(ordinary) if ordinary else 0
+    batch_size = 8 if len(finance) == 2 else 3
     batch = finance[:2] + [ordinary[(cursor+i) % len(ordinary)]
-                           for i in range(min(3-len(finance[:2]),len(ordinary)))]
+                           for i in range(min(batch_size-len(finance[:2]),len(ordinary)))]
     next_cursor = (cursor+len(batch)-len(finance[:2])) % len(ordinary) if ordinary else 0
     payload = {"startUrls": [sources[k]["url"] for k in batch],
                "keywordFilter": ", ".join(KEYWORDS), "monitorMode": True, "monitorStoreName": STORE_NAME,
