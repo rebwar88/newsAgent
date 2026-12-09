@@ -59,7 +59,7 @@ class FinanceTests(unittest.TestCase):
         rows.extend({"url":"https://www.facebook.com/Official"+str(i),"name":"Official"+str(i)} for i in range(6))
         env={"GOVERNMENT_AGENT_ENABLED":"true","GOVERNMENT_APIFY_AUTHORIZED":"true",
              "GOVERNMENT_APIFY_TOKEN":"test-government","GOVERNMENT_FACEBOOK_PAGES":""}
-        response=Mock(ok=True);response.json.return_value=[]
+        response=Mock(ok=True,status_code=200);response.json.return_value=[]
         state={}
         with patch.dict("os.environ",env),patch.object(gov,"load_builtin_sources",return_value=rows),\
              patch.object(gov.media,"APIFY_TOKEN","test-media"),patch.object(gov.media,"FACEBOOK_PAGE_URLS",[]),\
@@ -78,7 +78,7 @@ class FinanceTests(unittest.TestCase):
         env={"GOVERNMENT_AGENT_ENABLED":"true","GOVERNMENT_APIFY_AUTHORIZED":"true",
              "GOVERNMENT_APIFY_TOKEN":"test-government","GOVERNMENT_FACEBOOK_PAGES":"",
              "GOVERNMENT_APIFY_INTERVAL_MINUTES":"120"}
-        response=Mock(ok=True);response.json.return_value=[]
+        response=Mock(ok=True,status_code=200);response.json.return_value=[]
         state={}
         with patch.dict("os.environ",env),patch.object(gov,"load_builtin_sources",return_value=rows),\
              patch.object(gov.media,"APIFY_TOKEN","test-media"),patch.object(gov.media,"FACEBOOK_PAGE_URLS",[]),\
@@ -91,7 +91,7 @@ class FinanceTests(unittest.TestCase):
             self.assertTrue(all(len(b)==10 and {"https://www.facebook.com/mof.gov.iq","https://www.facebook.com/MOF.KRG"}.issubset(b) for b in batches))
             self.assertEqual(len({p for b in batches for p in b}),40)
             self.assertTrue(all(c.kwargs["params"]["maxTotalChargeUsd"]==.01 for c in post.call_args_list))
-            self.assertTrue(all(c.kwargs["params"]["maxItems"]==5 for c in post.call_args_list))
+            self.assertTrue(all(c.kwargs["params"]["maxItems"]==8 for c in post.call_args_list))
 
 if __name__=="__main__":
     unittest.main()
