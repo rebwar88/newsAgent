@@ -1,12 +1,12 @@
 {
-  "run_id": "48412633029",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/48412633029",
-  "started_at": "2026-12-09T21:45:17.017175+00:00",
-  "finished_at": "2026-12-09T21:45:53.079284+00:00",
-  "duration_seconds": 36.1,
+  "run_id": "48413543943",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/48413543943",
+  "started_at": "2026-12-09T21:50:16.886840+00:00",
+  "finished_at": "2026-12-09T21:51:01.115441+00:00",
+  "duration_seconds": 44.2,
   "exit_code": 0,
   "found": 1,
-  "published": 0,
+  "published": 1,
   "stages": {
     "fetch": {
       "status": "ok",
@@ -21,21 +21,19 @@
       "detail": "Article selected for processing"
     },
     "gemini": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "blocked",
+      "detail": "Gemini quota exhausted; using safe non-AI fallback."
     },
     "telegram": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Telegram confirmed publication"
     },
     "state": {
       "status": "ok",
-      "detail": "Completed run. Processed 0 articles."
+      "detail": "Completed run. Processed 1 articles."
     }
   },
   "issues": [
-    "Collection relevance rejected: telegram:NRT",
-    "Collection relevance rejected: telegram:NRT",
     "Collection relevance rejected: telegram:AVA Media",
     "Collection relevance rejected: telegram:AVA Media",
     "Collection relevance rejected: telegram:Xendan",
@@ -51,9 +49,11 @@
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
-    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n{\"id\":\"gen-1796852743-Uoi6shWpIrbhmrbXucvb\",\"object\":\"chat'",
+    "Gemini quota exhausted; using safe non-AI fallback.",
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n{\"id\":\"gen-1796853042-fGOcQSc70FeECjiKqrEk\",\"object\":\"chat'",
     "Non-AI fallback rejected: insufficient Sorani text or article content.",
-    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n{\"id\":\"gen-1796852748-skfRe4sTP3z7cq1BMsU3\",\"object\":\"chat'"
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n{\"id\":\"gen-1796853048-d1GnnMOdAv1O03weWr3L\",\"ob'",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
   ],
   "events": [
     {
@@ -69,15 +69,23 @@
       "message": "Processing item from وێبسایتی نێودەوڵەتی..."
     },
     {
+      "stage": "gemini",
+      "message": "Gemini quota exhausted; using safe non-AI fallback."
+    },
+    {
       "stage": "selection",
-      "message": "Processing item from وێبسایتی کوردی..."
+      "message": "Processing item from تێلیگرام (@SabrenNewss)..."
+    },
+    {
+      "stage": "telegram",
+      "message": "Successfully published!"
     },
     {
       "stage": "state",
-      "message": "Completed run. Processed 0 articles."
+      "message": "Completed run. Processed 1 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 1 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nTranslation fallback deferred: article exceeds safe translation budget.\nProcessing item from وێبسایتی کوردی...\nDuplicate of an already published story (نێچیرڤان بارزانی و عەباس عێراقچی دۆخى ناوچه‌كه‌ تاوتوێ ده‌كه); skipping.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 1 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nGemini quota exhausted; using safe non-AI fallback.\nNon-AI fallback rejected: insufficient Sorani text or article content.\nTranslation fallback deferred: article exceeds safe translation budget.\nProcessing item from تێلیگرام (@SabrenNewss)...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nSuccessfully published!\nCompleted run. Processed 1 articles.",
   "articles": [
     {
       "id": "intl:91717d42d40cb901a7adee65",
@@ -87,7 +95,7 @@
       "method": "translation",
       "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-12-09T21:41:25.956925+00:00",
-      "updated_at": "2026-12-09T21:45:48.352453+00:00",
+      "updated_at": "2026-12-09T21:50:48.310778+00:00",
       "eligible_at": "2026-12-09T21:41:59.306026+00:00",
       "history": [
         {
@@ -167,11 +175,120 @@
           "at": "2026-12-09T21:45:48.352453+00:00",
           "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
           "method": "translation"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-09T21:50:42.383441+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
+        },
+        {
+          "stage": "waiting_gemini",
+          "at": "2026-12-09T21:50:42.390433+00:00",
+          "reason": "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_gemini",
+          "at": "2026-12-09T21:50:42.400470+00:00",
+          "reason": "داواکاری بۆ Gemini نێردراوە",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-09T21:50:42.604950+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-09T21:50:48.299990+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-09T21:50:48.305889+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-12-09T21:50:48.310778+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
+          "method": "translation"
         }
       ]
     }
   ],
   "recent_articles": [
+    {
+      "id": "96f0851610145d1ea3493e41f82502db",
+      "title": "ترامپی گەمژە: ڕەنگە پێویستمان بە ئۆپەراسیۆنێکی دیکە بێت لە شاخی تەقەمەنی لە ئێران",
+      "source": "تلگرامی - صابرين نيوز - Sabereen news",
+      "stage": "published",
+      "method": "translation",
+      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+      "received_at": "2026-12-09T21:50:42.344863+00:00",
+      "updated_at": "2026-12-09T21:50:58.642192+00:00",
+      "eligible_at": null,
+      "history": [
+        {
+          "stage": "received",
+          "at": "2026-12-09T21:50:42.344863+00:00",
+          "reason": "",
+          "method": "undecided"
+        },
+        {
+          "stage": "waiting_turn",
+          "at": "2026-12-09T21:50:42.371844+00:00",
+          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
+          "method": "undecided"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-09T21:50:48.315299+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "undecided"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-09T21:50:48.320062+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-09T21:50:56.482415+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-09T21:50:56.487716+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "ready",
+          "at": "2026-12-09T21:50:58.075561+00:00",
+          "reason": "دەق ئامادەی ناردنە",
+          "method": "translation"
+        },
+        {
+          "stage": "sending",
+          "at": "2026-12-09T21:50:58.080511+00:00",
+          "reason": "ناردن بۆ تێلیگرام",
+          "method": "translation"
+        },
+        {
+          "stage": "published",
+          "at": "2026-12-09T21:50:58.642192+00:00",
+          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+          "method": "translation"
+        }
+      ]
+    },
     {
       "id": "intl:1385a091dfbad577d503ee18",
       "title": "ئەمریکا وا نییە؛ دوای پورتوگال مارتینێز دەبێتە سەرۆکی ڕاهێنەری هەڵبژاردەی قەتەر",
@@ -2186,67 +2303,6 @@
           "method": "translation"
         }
       ]
-    },
-    {
-      "id": "kurdish:da206e19ff4d377bda49e733",
-      "title": "هەرێمى کوردستان لە نێوان نێوەندگیریی وڵاتانى ناوچەکە و جیهان و نیگەرانییەکانى دراوسێکانى",
-      "source": "سایتی - Channel8",
-      "stage": "published",
-      "method": "source",
-      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-      "received_at": "2026-12-09T20:35:43.676823+00:00",
-      "updated_at": "2026-12-09T20:36:15.009941+00:00",
-      "eligible_at": null,
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-12-09T20:35:43.676823+00:00",
-          "reason": "",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_turn",
-          "at": "2026-12-09T20:35:43.687785+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-12-09T20:36:10.325085+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
-        {
-          "stage": "processing_openrouter",
-          "at": "2026-12-09T20:36:10.331491+00:00",
-          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
-          "method": "openrouter"
-        },
-        {
-          "stage": "formatting_source",
-          "at": "2026-12-09T20:36:14.293876+00:00",
-          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
-          "method": "source"
-        },
-        {
-          "stage": "ready",
-          "at": "2026-12-09T20:36:14.302427+00:00",
-          "reason": "دەق ئامادەی ناردنە",
-          "method": "source"
-        },
-        {
-          "stage": "sending",
-          "at": "2026-12-09T20:36:14.308323+00:00",
-          "reason": "ناردن بۆ تێلیگرام",
-          "method": "source"
-        },
-        {
-          "stage": "published",
-          "at": "2026-12-09T20:36:15.009941+00:00",
-          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-          "method": "source"
-        }
-      ]
     }
   ],
   "pending_count": 1,
@@ -2259,6 +2315,6 @@
     "error_type": "platform-feature-disabled"
   },
   "government_apify_health": {},
-  "snapshot_at": "2026-12-09T21:45:53.128545+00:00",
-  "gemini_blocked_until": "2026-12-09T21:46:36.995847+00:00"
+  "snapshot_at": "2026-12-09T21:51:01.156357+00:00",
+  "gemini_blocked_until": "2026-12-09T22:20:42.599130+00:00"
 }
