@@ -1,7 +1,7 @@
 name: TopAPI selection checks
 on:
   push:
-    branches: [fix/topapi-only-20261209, feat/government-intelligence-20261209, feat/government-source-registry-20261209]
+    branches: [fix/topapi-only-20261209, feat/government-intelligence-20261209, feat/government-source-registry-20261209, feat/finance-priority-20261209]
   pull_request:
     branches: [main]
 permissions:
@@ -16,5 +16,5 @@ jobs:
         with:
           python-version: '3.10'
       - run: pip install -r requirements.txt
-      - run: python -m py_compile apify_facebook.py government_agent.py main.py run_and_report.py dashboard_export.py
-      - run: python -m unittest test_government_agent test_topapi_only test_collection_regression test_international_collection -v
+      - run: python -m py_compile apify_facebook.py finance_sources.py government_agent.py main.py run_and_report.py dashboard_export.py
+      - run: python -m unittest test_finance_sources test_distribution_engine test_government_agent test_topapi_only test_collection_regression test_international_collection -v
