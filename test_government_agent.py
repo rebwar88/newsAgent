@@ -163,6 +163,23 @@ class GovernmentTests(unittest.TestCase):
         self.assertEqual(state["government_apify_health"]["status"],"review_queue_full")
 
 
+    def test_direct_channels_are_bounded_and_identity_checked(self):
+        state={}
+        seen=set()
+        def fetch(channel,seen_ids):
+            return [{"id":channel,"link":"https://t.me/"+channel+"/123","content":"بيان رسمي: قرار مجلس الوزراء بشأن الموازنة العامة في العراق."},
+                    {"id":"foreign","link":"https://t.me/fake/999","content":"بيان رسمي: قرار مجلس الوزراء بشأن الموازنة العامة في العراق."}]
+        call=Mock(side_effect=fetch)
+        first=gov.fetch_direct_government(seen,state,call)
+        second=gov.fetch_direct_government(seen,state,call)
+        self.assertEqual(len(first),2)
+        self.assertEqual(len(second),2)
+        self.assertEqual(call.call_count,4)
+        self.assertEqual(state["government_direct_cursor"],0)
+        self.assertTrue(all(i["government_official"] for i in first+second))
+        self.assertEqual({i["id"] for i in first+second},{c for c,_ in gov.DIRECT_CHANNELS})
+
+
 class BuiltinRegistryTests(unittest.TestCase):
     def test_no_manual_variable_required(self):
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":""}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
