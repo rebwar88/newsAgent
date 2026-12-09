@@ -30,6 +30,7 @@ def private_summary(value):
         r"Collection relevance: \d+/\d+ candidates accepted\.",
         r"Completed run\. Prepared \d+ articles for independent delivery\.",
         r"Encrypted JSON checkpoint ready\.",
+        r'GOVERNMENT_OCR (?:unavailable|[A-Za-z0-9_ .,:{}"+\-]+)',
         r'GOVERNMENT_APIFY_HEALTH [A-Za-z0-9_~ .,:{}"+\-]+',
         r"Private state initialization failed: [A-Za-z_][A-Za-z0-9_]*",
         r"DISTRIBUTION_COUNTS \{[A-Za-z0-9_\" :,{}]+\}",
