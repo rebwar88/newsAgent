@@ -331,3 +331,36 @@ def fetch_government_news(seen, state, checkpoint, now=None):
            review_pending=len(review),next_cursor=next_cursor,**metrics)
     checkpoint()  # pending items, review queue and skip IDs are committed together.
     return sorted(items.values(),key=lambda x:x["source_published_at"])
+
+
+DIRECT_CHANNELS = (
+    ("IraqiPmo", "دەفتەری میدیایی سەرۆک وەزیرانی عێراق"),
+    ("cabinetmedia", "ئەمانەتداری گشتی ئەنجومەنی وەزیرانی عێراق"),
+    ("iqmofa", "وەزارەتی دەرەوەی عێراق"),
+    ("educationiq", "وەزارەتی پەروەردەی عێراق"),
+)
+
+
+def fetch_direct_government(seen, state, fetch_channel):
+    """Two public official Telegram channels per run, independently of Apify."""
+    result=[]
+    try:
+        cursor=int(state.get("government_direct_cursor",0)) % len(DIRECT_CHANNELS)
+    except (ValueError,TypeError):
+        cursor=0
+    for i in range(2):
+        channel,name=DIRECT_CHANNELS[(cursor+i)%len(DIRECT_CHANNELS)]
+        for item in fetch_channel(channel,seen):
+            try:
+                p=urlparse(item.get("link",""))
+                if p.scheme!="https" or p.netloc!="t.me" or not re.fullmatch("/"+re.escape(channel)+r"/\d+",p.path,re.I):
+                    continue
+            except (TypeError,ValueError):
+                continue
+            if not official_statement(item.get("content","")):
+                continue
+            item.update(source_name=name, government_official=True, collector="government_direct",
+                        topics=["official-government"])
+            result.append(item)
+    state["government_direct_cursor"]=(cursor+2)%len(DIRECT_CHANNELS)
+    return result
