@@ -224,6 +224,8 @@ class DistributionTests(unittest.TestCase):
         checked = prepared()
         with patch.multiple(main, PRIVATE_STORE=store, INDEPENDENT_DISTRIBUTION=True,
                             PUBLISH_ENABLED=True, AGGREGATOR_SYNC_ONLY=False, TELEGRAM_CHANNELS=[]), \
+                patch.object(main, "fetch_krg_finance", return_value=[]), \
+                patch.object(main, "fetch_telegram_public_channel", return_value=[]), \
                 patch.object(main, "fetch_rss_news", return_value=[item]), \
                 patch.object(main, "fetch_international_news", return_value=[]), \
                 patch.object(main, "fetch_kurdish_news", return_value=[]), \

@@ -86,7 +86,8 @@ def registry():
             raise ValueError("invalid or overlapping page")
         if key in result:
             continue  # retain the evidence-backed source identity
-        result[key] = {"url": entry["url"], "name": name.strip()}
+        result[key] = {"url": entry["url"], "name": name.strip(),
+                       "finance_priority": entry.get("priority") == "finance" and key == "page:mof.gov.iq"}
     if len(result) > 50:
         raise ValueError("registry exceeds 50 pages")
     return result
@@ -154,9 +155,13 @@ def fetch_government_news(seen, state, checkpoint, now=None):
     if month_used + MAX_CENTS > MONTHLY_CENTS or day_used + MAX_CENTS > DAILY_CENTS:
         health(state, now, "budget_limit", reserved_month_cents=month_used, reserved_day_cents=day_used)
         return []
-    keys = list(sources)
-    cursor %= len(keys)
-    batch = [keys[(cursor + i) % len(keys)] for i in range(min(3, len(keys)))]
+    # Finance gets one permanent slot; the remaining slots rotate fairly.
+    finance = [key for key in sources if sources[key].get("finance_priority")]
+    ordinary = [key for key in sources if key not in finance]
+    cursor = cursor % len(ordinary) if ordinary else 0
+    batch = finance[:2] + [ordinary[(cursor+i) % len(ordinary)]
+                           for i in range(min(3-len(finance[:2]),len(ordinary)))]
+    next_cursor = (cursor+len(batch)-len(finance[:2])) % len(ordinary) if ordinary else 0
     payload = {"startUrls": [sources[k]["url"] for k in batch],
                "keywordFilter": ", ".join(KEYWORDS), "monitorMode": True, "monitorStoreName": STORE_NAME,
                "startDate": "12 hours", "maxPostsPerPage": 5, "maxItems": 5,
@@ -209,10 +214,11 @@ def fetch_government_news(seen, state, checkpoint, now=None):
             continue
         # Metadata comes from the verified registry, not the untrusted Actor's display name.
         item.update(source_name=sources[key]["name"], government_official=True,
-                    source_page=sources[key]["url"], collector="government")
+                    source_page=sources[key]["url"], collector="government",
+                    finance_priority=sources[key].get("finance_priority", False))
         items.setdefault(item["id"], item)
     results = sorted(items.values(), key=lambda x: x["source_published_at"])[:5]
-    state["government_apify_cursor"] = (cursor + len(batch)) % len(keys)
+    state["government_apify_cursor"] = next_cursor
     health(state, now, "ok", returned=len(rows), unseen=len(results),
            next_cursor=state["government_apify_cursor"], **metrics)
     return results
