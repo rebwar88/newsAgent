@@ -73,5 +73,25 @@ class FinanceTests(unittest.TestCase):
             self.assertEqual(len({p for b in batches for p in b}),7)
             self.assertTrue(all(c.kwargs["params"]["maxTotalChargeUsd"]==.01 for c in post.call_args_list))
 
+    def test_both_finance_pages_and_full_rotation(self):
+        rows = gov.load_builtin_sources()
+        env={"GOVERNMENT_AGENT_ENABLED":"true","GOVERNMENT_APIFY_AUTHORIZED":"true",
+             "GOVERNMENT_APIFY_TOKEN":"test-government","GOVERNMENT_FACEBOOK_PAGES":"",
+             "GOVERNMENT_APIFY_INTERVAL_MINUTES":"120"}
+        response=Mock(ok=True);response.json.return_value=[]
+        state={}
+        with patch.dict("os.environ",env),patch.object(gov,"load_builtin_sources",return_value=rows),\
+             patch.object(gov.media,"APIFY_TOKEN","test-media"),patch.object(gov.media,"FACEBOOK_PAGE_URLS",[]),\
+             patch.object(gov.requests,"post",return_value=response) as post:
+            from datetime import timedelta
+            for i in range(4):
+                gov.fetch_government_news(set(),state,Mock(),NOW+timedelta(hours=i*2))
+            batches=[c.kwargs["json"]["startUrls"] for c in post.call_args_list]
+            self.assertEqual(len(batches),4)
+            self.assertTrue(all(len(b)==8 and {"https://www.facebook.com/mof.gov.iq","https://www.facebook.com/MOF.KRG"}.issubset(b) for b in batches))
+            self.assertEqual(len({p for b in batches for p in b}),22)
+            self.assertTrue(all(c.kwargs["params"]["maxTotalChargeUsd"]==.01 for c in post.call_args_list))
+            self.assertTrue(all(c.kwargs["params"]["maxItems"]==5 for c in post.call_args_list))
+
 if __name__=="__main__":
     unittest.main()
