@@ -1,0 +1,45 @@
+name: Government editorial review
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [list, approve, reject]
+        default: list
+      post_id:
+        description: "Review ID (fb:...) for approve/reject"
+        type: string
+        required: false
+      verified_text:
+        description: "Corrected public statement text only; never secrets or private data"
+        type: string
+        required: false
+concurrency:
+  group: news-agent-publication
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main' && vars.INDEPENDENT_DISTRIBUTION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements-json.txt requests
+      - name: Private review operation
+        env:
+          INDEPENDENT_DISTRIBUTION_ENABLED: ${{ vars.INDEPENDENT_DISTRIBUTION_ENABLED }}
+          NEWSAGENT_JSON_KEY: ${{ secrets.NEWSAGENT_JSON_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GOV_REVIEW_ACTION: ${{ inputs.action }}
+          GOV_REVIEW_ID: ${{ inputs.post_id }}
+          GOV_REVIEW_TEXT: ${{ inputs.verified_text }}
+        run: python government_review_admin.py
