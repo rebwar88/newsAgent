@@ -110,7 +110,7 @@ payload["pending_count"] = len(payload["articles"])
 apify = publication.get("apify_health") or {}
 payload["apify_health"] = {k: apify[k] for k in ("actor", "checked_at", "status", "pages", "max_items", "max_charge_usd", "http_status", "error_type", "returned", "unseen", "next_cursor") if k in apify}
 government = publication.get("government_apify_health") or {}
-payload["government_apify_health"] = {k: government[k] for k in ("actor", "checked_at", "status", "pages", "returned", "unseen", "http_status", "error_type", "reserved_month_cents", "reserved_day_cents", "max_charge_usd", "next_cursor", "max_items") if k in government}
+payload["government_apify_health"] = {k: government[k] for k in ("actor", "checked_at", "status", "pages", "returned", "unseen", "http_status", "error_type", "reserved_month_cents", "reserved_day_cents", "max_charge_usd", "next_cursor", "max_items", "invalid_rows", "saturated", "confirmed_returning_pages", "recovery_pages", "review_pending", "overdue_pages") if k in government}
 payload["snapshot_at"] = datetime.now(timezone.utc).isoformat()
 payload["gemini_blocked_until"] = publication.get("quota_blocked_until")
 
