@@ -113,12 +113,16 @@ class BuiltinRegistryTests(unittest.TestCase):
     def test_no_manual_variable_required(self):
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":""}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
             result = gov.registry()
-        self.assertEqual(len(result), 22)
+        self.assertEqual(len(result), 40)
         self.assertIn("page:kurdistan", result)
         self.assertIn("page:mofa.iq", result)
         self.assertTrue(result["page:mof.krg"]["finance_priority"])
         self.assertTrue(result["page:mof.gov.iq"]["finance_priority"])
         self.assertIn("page:krg.mop.oficial", result)
+        self.assertIn("page:krg.molsa.official", result)
+        self.assertIn("page:molsa.iraq.molsa", result)
+        self.assertIn("page:alsadaaaaaaaa", result)
+        self.assertNotIn("page:moh.gov.iq", result)
         self.assertTrue(all(row.get("evidence") for row in gov.load_builtin_sources()))
 
     def test_optional_variable_cannot_replace_builtin_identity(self):
@@ -126,7 +130,7 @@ class BuiltinRegistryTests(unittest.TestCase):
                             {"url":"https://www.facebook.com/ExtraFixture", "name":"Extra"}])
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":extra}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
             result = gov.registry()
-        self.assertEqual(len(result), 23)
+        self.assertEqual(len(result), 41)
         self.assertNotEqual(result["page:mofa.iq"]["name"], "Replacement")
 
 if __name__=="__main__":
