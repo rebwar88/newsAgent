@@ -12,6 +12,9 @@ REGISTRY = json.dumps([{"url": PAGE, "name": "Official test agency"}])
 
 class GovernmentTests(unittest.TestCase):
     def setUp(self):
+        builtins = patch.object(gov, "load_builtin_sources", return_value=[])
+        builtins.start()
+        self.addCleanup(builtins.stop)
         env = patch.dict(os.environ, {"GOVERNMENT_AGENT_ENABLED":"true",
             "GOVERNMENT_APIFY_AUTHORIZED":"true","GOVERNMENT_APIFY_TOKEN":"fixture-government",
             "GOVERNMENT_FACEBOOK_PAGES":REGISTRY,"GOVERNMENT_APIFY_INTERVAL_MINUTES":"120"})
@@ -105,6 +108,23 @@ class GovernmentTests(unittest.TestCase):
         response.json.return_value=[self.row()]
         with patch.object(gov.requests,"post",return_value=response):
             self.assertEqual(gov.fetch_government_news({"fb:official-1"},{},Mock(),NOW),[])
+
+class BuiltinRegistryTests(unittest.TestCase):
+    def test_no_manual_variable_required(self):
+        with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":""}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
+            result = gov.registry()
+        self.assertEqual(len(result), 7)
+        self.assertIn("page:kurdistan", result)
+        self.assertIn("page:mofa.iq", result)
+        self.assertTrue(all(row.get("evidence") for row in gov.load_builtin_sources()))
+
+    def test_optional_variable_cannot_replace_builtin_identity(self):
+        extra = json.dumps([{"url":"https://www.facebook.com/MOFA.IQ", "name":"Replacement"},
+                            {"url":"https://www.facebook.com/ExtraFixture", "name":"Extra"}])
+        with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":extra}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
+            result = gov.registry()
+        self.assertEqual(len(result), 8)
+        self.assertNotEqual(result["page:mofa.iq"]["name"], "Replacement")
 
 if __name__=="__main__":
     unittest.main()
