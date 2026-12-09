@@ -62,18 +62,22 @@ def page_key(url):
         return None
 
 
+def load_builtin_sources():
+    catalog = json.loads(Path(__file__).with_name("government_sources.json").read_text(encoding="utf-8"))
+    if not isinstance(catalog, dict) or catalog.get("schema") != 1 or not isinstance(catalog.get("verified"), list):
+        raise ValueError("invalid built-in registry")
+    return catalog["verified"]
+
+
 def registry():
     # Built-in evidence-backed pages are maintained in Git, not entered by users.
     # An optional variable can add explicitly reviewed pages; it cannot replace the built-ins.
-    catalog = json.loads(Path(__file__).with_name("government_sources.json").read_text(encoding="utf-8"))
-    if catalog.get("schema") != 1 or not isinstance(catalog.get("verified"), list):
-        raise ValueError("invalid built-in registry")
     custom = json.loads(os.getenv("GOVERNMENT_FACEBOOK_PAGES") or "[]")
     if not isinstance(custom, list):
         raise ValueError("invalid custom registry")
     result = {}
     media_keys = {page_key(p) for p in media.FACEBOOK_PAGE_URLS}
-    for entry in catalog["verified"] + custom:
+    for entry in load_builtin_sources() + custom:
         if not isinstance(entry, dict):
             raise ValueError("invalid page entry")
         key = page_key(entry.get("url"))
