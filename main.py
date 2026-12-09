@@ -19,7 +19,8 @@ from international_sources import fetch_international_news
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
 from apify_facebook import fetch_facebook_via_apify
-from government_agent import fetch_government_news, fetch_direct_government
+from government_agent import fetch_government_news, fetch_direct_government, flag as government_flag, health as government_health
+from government_ocr import process_review_queue
 from finance_sources import fetch_krg_finance, mark_iraq_finance, priority as finance_priority, IRAQ_CHANNEL
 from facebook_public import fetch_facebook_public_posts, discover_public_page_posts, FACEBOOK_PAGE_SHARE_URLS
 
@@ -1480,7 +1481,11 @@ def run_agent():
                 PRIVATE_STORE.durable_checkpoint()
             else:
                 save_publication_state(state)
-        new_items.extend(fetch_government_news(seen_ids, state, government_checkpoint))
+        if PRIVATE_STORE is not None:
+            new_items.extend(fetch_government_news(seen_ids, state, government_checkpoint))
+        elif government_flag("GOVERNMENT_AGENT_ENABLED"):
+            government_health(state, datetime.now(timezone.utc), "encrypted_state_required")
+            save_publication_state(state)
     dropped = prune_pending(state, seen_ids)
     if dropped:
         print(f"Dropped {dropped} stale or blocked articles from the queue.")
@@ -1802,6 +1807,9 @@ def main():
         raise RuntimeError("Encrypted JSON checkpoint unavailable; no publication attempted") from None
     try:
         run_agent()
+        # Review-only OCR runs after urgent delivery work; do not consume Gemini quota.
+        if government_flag("GOVERNMENT_AGENT_ENABLED"):
+            process_review_queue(PRIVATE_STORE.state, PRIVATE_STORE.durable_checkpoint)
         PRIVATE_STORE.release()
     finally:
         PRIVATE_STORE.close()
