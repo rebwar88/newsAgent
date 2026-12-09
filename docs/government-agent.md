@@ -1,0 +1,18 @@
+# Government Intelligence Agent
+
+Independent public, official-government Facebook statement intake. It sends normalized candidate articles into the existing main.py editorial queue (regional relevance, rewriting/translation, duplicate control, and existing destination routing). It is not a separate publisher. Government attribution is shown as a formal statement using the operator-verified institution name. No database is introduced.
+
+## Activation (disabled by default)
+1. Verify the Apify account arrangement is permitted under its terms section 4.3 (multiple personal accounts require authorization). Do not rotate accounts to get around service limits. Separate authorized institutional credentials or an authorized account arrangement are required.
+2. Add Actions repository secret GOVERNMENT_APIFY_TOKEN. Never put the value in source, variables, chat, logs, or URLs. This credential is never used for the media collector; the media token is not a fallback. A token equal to the media token is rejected.
+3. Add Actions variable GOVERNMENT_FACEBOOK_PAGES as a JSON array of objects with url and name. Each public Facebook page must first be verified against the relevant government's official channels. Use only Kurdish-region, Iraqi, and other editorially relevant official institutional pages. Example structure (placeholder only): [{"url":"https://www.facebook.com/VerifiedOfficialPage","name":"Official institution name"}]. No live page is assumed or auto-added; don't use the placeholder.
+4. Set GOVERNMENT_APIFY_AUTHORIZED=true only after provider authorization is established. Set GOVERNMENT_AGENT_ENABLED=true when the verified registry and secret are ready. Optionally GOVERNMENT_APIFY_INTERVAL_MINUTES=120 (range 60–1440).
+5. Verify a real GOVERNMENT_APIFY_HEALTH result in GitHub Actions, or government_apify_health in docs/status.json in legacy storage mode. Inspect actual Apify console billing; status contains reserved request ceilings, not actual invoices. Do not activate for quota evasion.
+
+## Initial safe limits
+- TopAPI only; one separate monitor store for official statements.
+- Default 120-minute poll; up to 3 pages and 5 returned posts per request; at most one paid Actor invocation per entire workflow, media or government.
+- Provider request cap USD 0.01; independent local reservations USD 0.15/day and USD 4.50/UTC calendar month. No automatic fallback, no extra paid detail calls. Local reservations count maximum requested charge even on failure; actual fees and limits must be confirmed on the provider account.
+- Keyword filters in Sorani, Arabic, English, Persian and Turkish; courtesy-post filtering; known source/page identity, timestamp, original text and links required. The registry is an operator-maintained trust boundary, not automatic official-status verification. Regional editorial filtering still applies. Exact original text is in the collected candidate; final rewriting follows current pipeline. The filter is heuristic and can miss valid notices.
+- JSON state contains independent cooldown, page cursor, budget reservation and sanitized last health. Current legacy mode writes checkpoint locally before request and commits at workflow end; abrupt runner termination before commit can lose the latest reservation. Encrypted JSON mode persists its checkpoint remotely before the paid request. Provider-side billing limits are still required for a true hard account-level cap.
+- Unit tests use fake pages and mocked HTTP, never bill Apify. Live provider response shape, page identities, returned coverage and delivery acknowledgments must be verified during controlled activation.
