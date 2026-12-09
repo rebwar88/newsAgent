@@ -53,8 +53,8 @@ class GovernmentTests(unittest.TestCase):
 
     def test_separate_key_store_budget_and_intake(self):
         state={"last_apify_at":NOW.isoformat(),"apify_filtered_cursor":7}
-        response=Mock(ok=True)
-        response.json.return_value=[self.row(),self.row(),self.row(postId="old",published_at=(NOW-timedelta(days=1)).isoformat()),
+        response=Mock(ok=True,status_code=200)
+        response.json.return_value=[self.row(),self.row(),self.row(postId="old",published_at=(NOW-timedelta(days=3)).isoformat()),
             self.row(postId="foreign",input_url="https://www.facebook.com/OtherAgency"),
             self.row(postId="courtesy",text="بيان تهنئة بمناسبة عيد الميلاد مع أطيب التمنيات لجميع المواطنين")]
         called=[]
@@ -67,9 +67,11 @@ class GovernmentTests(unittest.TestCase):
             self.assertTrue(result[0]["government_official"])
             self.assertEqual(result[0]["source_type"],"facebook")
             self.assertEqual(result[0]["id"],"fb:official-1")
-            self.assertEqual(called,[1])
+            self.assertEqual(called,[1,1])
             self.assertEqual(request.call_args.kwargs["headers"]["Authorization"],"Bearer fixture-government")
             self.assertEqual(request.call_args.kwargs["json"]["monitorStoreName"],gov.STORE_NAME)
+            self.assertFalse(request.call_args.kwargs["json"]["monitorMode"])
+            self.assertEqual(state["pending_items"][0]["id"],"fb:official-1")
             self.assertEqual(request.call_args.kwargs["params"]["maxTotalChargeUsd"],.01)
             self.assertEqual(state["apify_filtered_cursor"],7)
             self.assertEqual(state["government_apify_health"]["unseen"],1)
@@ -104,10 +106,79 @@ class GovernmentTests(unittest.TestCase):
             request.assert_called_once()
 
     def test_seen_ids_are_shared(self):
-        response=Mock(ok=True)
+        response=Mock(ok=True,status_code=200)
         response.json.return_value=[self.row()]
         with patch.object(gov.requests,"post",return_value=response):
             self.assertEqual(gov.fetch_government_news({"fb:official-1"},{},Mock(),NOW),[])
+
+    def test_saturated_batch_recovered_with_durable_skip(self):
+        state={}
+        first=Mock(status_code=200)
+        first.json.return_value=[self.row(postId="p"+str(i)) for i in range(5)]
+        second=Mock(status_code=200)
+        second.json.return_value=[self.row(postId="p5")]
+        snapshots=[]
+        def checkpoint():
+            snapshots.append(json.loads(json.dumps(state)))
+        with patch.object(gov.requests,"post",side_effect=[first,second]) as request:
+            self.assertEqual(len(gov.fetch_government_news(set(),state,checkpoint,NOW)),5)
+            self.assertTrue(state["government_apify_health"]["saturated"])
+            self.assertEqual(len(snapshots[-1]["pending_items"]),5)
+            self.assertEqual(len(snapshots[-1]["government_page_state"]["page:testofficialagency"]["recent_ids"]),5)
+            result=gov.fetch_government_news(set(),state,checkpoint,NOW+timedelta(minutes=100))
+            self.assertEqual(len(result),1)
+            self.assertEqual(request.call_args.kwargs["params"]["maxItems"],8)
+            self.assertEqual(set(request.call_args.kwargs["json"]["skipPostIds"]),{"p"+str(i) for i in range(5)})
+            self.assertEqual(request.call_args.kwargs["json"]["startDate"],"48 hours")
+            self.assertEqual(len(state["pending_items"]),6)
+            self.assertEqual(state["government_apify_budget"]["month_cents"],2)
+
+    def test_image_and_unfamiliar_text_retained_without_publication(self):
+        state={}
+        response=Mock(status_code=200)
+        response.json.return_value=[self.row(postId="image",text="",image="https://scontent.example.com/notice.jpg",type="photo"),
+            self.row(postId="unknown",text="This unfamiliar official wording is retained for editorial review.")]
+        with patch.object(gov.requests,"post",return_value=response):
+            self.assertEqual(gov.fetch_government_news(set(),state,Mock(),NOW),[])
+        self.assertEqual(set(state["government_review_queue"]),{"fb:image","fb:unknown"})
+        self.assertEqual(state["government_review_queue"]["fb:image"]["image"],"https://scontent.example.com/notice.jpg")
+        self.assertEqual(state["pending_items"],[])
+        self.assertEqual(state["government_apify_health"]["review_pending"],2)
+
+    def test_empty_response_does_not_certify_page_coverage(self):
+        response=Mock(status_code=200)
+        response.json.return_value=[]
+        state={}
+        with patch.object(gov.requests,"post",return_value=response):
+            gov.fetch_government_news(set(),state,Mock(),NOW)
+        self.assertTrue(state["government_page_state"]["page:testofficialagency"]["needs_recovery"])
+        self.assertEqual(state["government_apify_health"]["confirmed_returning_pages"],0)
+        self.assertEqual(state["government_apify_health"]["recovery_pages"],1)
+
+    def test_review_backpressure_prevents_new_paid_call(self):
+        state={"government_review_queue":{str(i):{} for i in range(gov.MAX_REVIEW)}}
+        with patch.object(gov.requests,"post") as request:
+            self.assertEqual(gov.fetch_government_news(set(),state,Mock(),NOW),[])
+            request.assert_not_called()
+        self.assertEqual(state["government_apify_health"]["status"],"review_queue_full")
+
+
+    def test_direct_channels_are_bounded_and_identity_checked(self):
+        state={}
+        seen=set()
+        def fetch(channel,seen_ids):
+            return [{"id":channel,"link":"https://t.me/"+channel+"/123","content":"بيان رسمي: قرار مجلس الوزراء بشأن الموازنة العامة في العراق."},
+                    {"id":"foreign","link":"https://t.me/fake/999","content":"بيان رسمي: قرار مجلس الوزراء بشأن الموازنة العامة في العراق."}]
+        call=Mock(side_effect=fetch)
+        first=gov.fetch_direct_government(seen,state,call)
+        second=gov.fetch_direct_government(seen,state,call)
+        self.assertEqual(len(first),2)
+        self.assertEqual(len(second),2)
+        self.assertEqual(call.call_count,4)
+        self.assertEqual(state["government_direct_cursor"],0)
+        self.assertTrue(all(i["government_official"] for i in first+second))
+        self.assertEqual({i["id"] for i in first+second},{c for c,_ in gov.DIRECT_CHANNELS})
+
 
 class BuiltinRegistryTests(unittest.TestCase):
     def test_no_manual_variable_required(self):

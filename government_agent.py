@@ -33,6 +33,9 @@ HEALTH_FIELDS = ("actor", "checked_at", "status", "pages", "returned", "unseen",
                  "error_type", "reserved_month_cents", "reserved_day_cents", "max_charge_usd",
                  "next_cursor", "max_items")
 MAX_CENTS = 1
+MAX_LOOKBACK_HOURS = 48
+MAX_REVIEW = 2000
+MAX_RECENT_IDS = 160
 DAILY_CENTS = 15
 MONTHLY_CENTS = 450
 
@@ -112,8 +115,77 @@ def official_statement(text):
     return True
 
 
+def stamp(value):
+    if not value:
+        return None
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError("naive timestamp")
+    return parsed
+
+
+def choose_batch(sources, pages, now, cursor):
+    """Always include finance; balance oldest attempts and recovery."""
+    finance = [k for k in sources if sources[k]["finance_priority"]]
+    ordinary = [k for k in sources if k not in finance]
+    width = 10 if len(finance) == 2 else 3
+    count = min(width - len(finance), len(ordinary))
+    rotated = ordinary[cursor % len(ordinary):] + ordinary[:cursor % len(ordinary)] if ordinary else []
+    important = {"page:kurdistan","page:iraqipresidency.media","page:iraqgovspox","page:krg.moi.official",
+                 "page:ministry.of.interior.iraq","page:mod.mil.iq","page:krg.mopa.official"}
+    def age(k):
+        last = stamp(pages.get(k, {}).get("last_attempt"))
+        if not last:
+            return float("inf")
+        recent = stamp(pages.get(k, {}).get("last_returned_at"))
+        # Bounded bonus gives active/important pages an earlier turn, without starving others.
+        bonus = (1800 if k in important else 0) + (1800 if recent and now-recent < timedelta(hours=6) else 0)
+        return (now-last).total_seconds()+bonus
+    # Reserve at most two slots for saturated pages so recovery cannot starve other pages.
+    recovery = sorted([k for k in rotated if pages.get(k, {}).get("needs_recovery")], key=age, reverse=True)
+    # Never let retries displace pages that have not yet been attempted.
+    selected = [] if any(not pages.get(k,{}).get("last_attempt") for k in ordinary) else recovery[:min(2,max(0,count-1))]
+    remaining = [k for k in rotated if k not in selected]
+    remaining.sort(key=age, reverse=True)
+    selected += remaining[:count-len(selected)]
+    return finance + selected, (cursor+count) % len(ordinary) if ordinary else 0
+
+
+def safe_post(raw, key, source, now):
+    """Normalize documented default schema. Preserve short/image-only posts for review."""
+    post_id = raw.get("post_id") or raw.get("postId")
+    if not isinstance(post_id, (str,int)) or not re.fullmatch(r"[A-Za-z0-9_-]{1,150}", str(post_id)):
+        return None
+    url = raw.get("url") or raw.get("postUrl") or raw.get("top_level_url") or raw.get("topLevelUrl")
+    try:
+        link = urlparse(url or "")
+        if link.scheme != "https" or link.netloc not in ("facebook.com", "www.facebook.com", "m.facebook.com") or not link.path.strip("/"):
+            return None
+    except (ValueError, TypeError):
+        return None
+    posted = media.parse_post_time(raw)
+    if not posted or not timedelta(minutes=-10) <= now-posted <= timedelta(hours=MAX_LOOKBACK_HOURS):
+        return None
+    text = str(raw.get("message") or raw.get("text") or "").strip()
+    images = media.extract_media_urls(raw.get("images")) or media.extract_media_urls(raw.get("image")) or media.extract_media_urls(raw.get("media"))
+    item = {"id":"fb:"+str(post_id),"source":"facebook:"+key,"source_type":"facebook",
+            "source_name":source["name"],"source_published_at":posted.isoformat(),
+            "fetched_at":now.isoformat(),"title":"","content":text,"link":url,
+            "image":images[0] if images else "", "images":images,"video":"",
+            "government_official":True,"source_page":source["url"],"collector":"government",
+            "finance_priority":source["finance_priority"],"topics":["official-government"]}
+    norm = normalize(text)
+    courtesy = any(normalize(k) in norm for k in COURTESY) and not any(normalize(k) in norm for k in STRONG)
+    if courtesy:
+        return "filtered", item
+    if len(text) >= 30 and (source["finance_priority"] or official_statement(text)):
+        return "news", item
+    # Do not silently discard unfamiliar government wording or image notices.
+    return "review", item
+
+
 def fetch_government_news(seen, state, checkpoint, now=None):
-    """Return normalized candidates for the existing newsAgent editorial pipeline."""
+    """Budgeted, overlapping polling. Commit collected posts before skipping them next time."""
     if not flag("GOVERNMENT_AGENT_ENABLED"):
         return []
     now = now or datetime.now(timezone.utc)
@@ -129,12 +201,25 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         return []
     try:
         sources = registry()
-        interval = max(60, min(1440, int(os.getenv("GOVERNMENT_APIFY_INTERVAL_MINUTES") or "120")))
-        previous = state.get("government_last_apify_at")
-        if previous:
-            elapsed = now - datetime.fromisoformat(previous)
-            if elapsed < timedelta(minutes=interval):
-                return []
+        interval = max(100, min(1440, int(os.getenv("GOVERNMENT_APIFY_INTERVAL_MINUTES") or "120")))
+        previous = stamp(state.get("government_last_apify_at"))
+        pages = state.setdefault("government_page_state", {})
+        review = state.setdefault("government_review_queue", {})
+        pending = state.setdefault("pending_items", [])
+        if not isinstance(pages,dict) or not isinstance(review,dict) or not isinstance(pending,list):
+            raise ValueError("invalid government state")
+        for k in sources:
+            p = pages.get(k,{})
+            if not isinstance(p,dict) or not isinstance(p.get("recent_ids",[]),list):
+                raise ValueError("invalid page state")
+            stamp(p.get("last_attempt"))
+            stamp(p.get("last_returned_at"))
+        recovery_count = sum(bool(pages.get(k,{}).get("needs_recovery")) for k in sources)
+        # Do not shorten normal interval after a provider error; still honor budget.
+        if recovery_count and state.get("government_apify_health",{}).get("status") == "ok":
+            interval = min(interval, 100)
+        if previous and now-previous < timedelta(minutes=interval):
+            return []
         ledger = state.get("government_apify_budget", {})
         if not isinstance(ledger, dict):
             raise ValueError("invalid ledger")
@@ -146,83 +231,136 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         cursor = state.get("government_apify_cursor", 0)
         if type(cursor) is not int or cursor < 0:
             raise ValueError("invalid cursor")
-    except (OSError, ValueError, TypeError, OverflowError):
+    except (OSError, ValueError, TypeError, OverflowError, AttributeError):
         health(state, now, "invalid_configuration_or_state")
         return []
     if not sources:
         health(state, now, "missing_verified_pages")
         return []
-    if month_used + MAX_CENTS > MONTHLY_CENTS or day_used + MAX_CENTS > DAILY_CENTS:
-        health(state, now, "budget_limit", reserved_month_cents=month_used, reserved_day_cents=day_used)
+    if len(review) >= MAX_REVIEW-8:
+        health(state, now, "review_queue_full", review_pending=len(review))
         return []
-    # Both finance ministries receive permanent slots. Widen the rotation
-    # when both are configured so ordinary sources are not starved.
-    finance = [key for key in sources if sources[key].get("finance_priority")]
-    ordinary = [key for key in sources if key not in finance]
-    cursor = cursor % len(ordinary) if ordinary else 0
-    # With the expanded registry, eight rotating slots cover up to forty
-    # ordinary pages in five successful batches. Preserve request/item caps.
-    batch_size = 10 if len(finance) == 2 else 3
-    batch = finance[:2] + [ordinary[(cursor+i) % len(ordinary)]
-                           for i in range(min(batch_size-len(finance[:2]),len(ordinary)))]
-    next_cursor = (cursor+len(batch)-len(finance[:2])) % len(ordinary) if ordinary else 0
-    payload = {"startUrls": [sources[k]["url"] for k in batch],
-               "keywordFilter": ", ".join(KEYWORDS), "monitorMode": True, "monitorStoreName": STORE_NAME,
-               "startDate": "12 hours", "maxPostsPerPage": 5, "maxItems": 5,
-               "includePostDetails": False, "captionText": False, "outputFormat": "default"}
-    # Reserve worst-case request cap, not actual spending, before making the call.
-    state["government_apify_budget"] = {"month": month, "month_cents": month_used + MAX_CENTS,
-                                         "day": day, "day_cents": day_used + MAX_CENTS}
+    if month_used + MAX_CENTS > MONTHLY_CENTS or day_used + MAX_CENTS > DAILY_CENTS:
+        health(state, now, "budget_limit", reserved_month_cents=month_used, reserved_day_cents=day_used,
+               recovery_pages=recovery_count, review_pending=len(review))
+        return []
+    batch, next_cursor = choose_batch(sources,pages,now,cursor)
+    max_items = 8 if recovery_count or any(sources[k]["finance_priority"] for k in batch) else 5
+    # The external monitor can advance its cursor before our storage is durable.
+    # Instead use a rolling 48-hour window and only skip locally checkpointed IDs.
+    skip = list(dict.fromkeys(str(i) for k in batch for i in pages.get(k,{}).get("recent_ids",[])
+                              if re.fullmatch(r"[A-Za-z0-9_-]{1,150}",str(i))))[-1000:]
+    payload = {"startUrls":[sources[k]["url"] for k in batch],
+               "keywordFilter":"", "monitorMode":False, "monitorStoreName":STORE_NAME,
+               "startDate":"48 hours","skipPostIds":skip,"maxPostsPerPage":max_items,"maxItems":max_items,
+               "includePostDetails":False,"captionText":False,"outputFormat":"default"}
+    state["government_apify_budget"] = {"month":month,"month_cents":month_used+MAX_CENTS,
+                                         "day":day,"day_cents":day_used+MAX_CENTS}
     state["government_last_apify_at"] = now.isoformat()
-    metrics = {"pages": len(batch), "max_items": 5, "max_charge_usd": MAX_CENTS / 100,
-               "reserved_month_cents": month_used + MAX_CENTS, "reserved_day_cents": day_used + MAX_CENTS}
-    health(state, now, "requested", **metrics)
-    checkpoint()  # if this fails, caller must stop; never make the paid request
+    metrics = {"pages":len(batch),"max_items":max_items,"max_charge_usd":MAX_CENTS/100,
+               "reserved_month_cents":month_used+MAX_CENTS,"reserved_day_cents":day_used+MAX_CENTS}
+    for k in batch:
+        pages.setdefault(k,{})["last_attempt"] = now.isoformat()
+        pages[k]["needs_recovery"] = True
+    health(state,now,"requested",**metrics)
+    checkpoint()
     try:
-        response = requests.post("https://api.apify.com/v2/acts/" + ACTOR + "/run-sync-get-dataset-items",
-                                 headers={"Authorization": "Bearer " + token},
-                                 params={"timeout": 90, "maxItems": 5, "maxTotalChargeUsd": MAX_CENTS / 100},
-                                 json=payload, timeout=105, allow_redirects=False)
-        if not response.ok:
-            health(state, now, "http_error", http_status=response.status_code, error_type=media.error_type(response), **metrics)
+        response = requests.post("https://api.apify.com/v2/acts/"+ACTOR+"/run-sync-get-dataset-items",
+                                 headers={"Authorization":"Bearer "+token},
+                                 params={"timeout":90,"maxItems":max_items,"maxTotalChargeUsd":MAX_CENTS/100},
+                                 json=payload,timeout=105,allow_redirects=False)
+        if not 200 <= response.status_code < 300:
+            health(state,now,"http_error",http_status=response.status_code,error_type=media.error_type(response),**metrics)
+            checkpoint()
             return []
         rows = response.json()
-        if not isinstance(rows, list):
-            health(state, now, "invalid_response", **metrics)
+        if not isinstance(rows,list):
+            health(state,now,"invalid_response",**metrics)
+            checkpoint()
             return []
-    except (requests.RequestException, ValueError) as exc:
-        health(state, now, "request_error", error_type=type(exc).__name__, **metrics)
+    except (requests.RequestException,ValueError) as exc:
+        health(state,now,"request_error",error_type=type(exc).__name__,**metrics)
+        checkpoint()
         return []
-    items = {}
+    items={}
+    pending_ids={i.get("id") for i in pending if isinstance(i,dict)}
+    returned_pages=set()
+    invalid=0
+    saturated=len(rows)>=max_items
     for raw in rows:
-        if not isinstance(raw, dict):
+        if not isinstance(raw,dict):
+            invalid+=1
             continue
-        page = raw.get("input_url") or raw.get("inputUrl") or raw.get("source_url") or raw.get("sourceUrl") or raw.get("facebookUrl") or ""
-        key = page_key(page)
+        key=page_key(raw.get("input_url") or raw.get("inputUrl") or raw.get("source_url") or raw.get("sourceUrl") or raw.get("facebookUrl") or "")
         if key not in batch:
-            continue  # never trust an unexpected page or infer the page from display name
-        normalized = dict(raw)
-        normalized["postUrl"] = raw.get("postUrl") or raw.get("url") or raw.get("topLevelUrl") or ""
-        normalized["time"] = raw.get("time") or raw.get("published_at") or raw.get("timestamp")
-        normalized["text"] = raw.get("text") or raw.get("message") or ""
-        try:
-            link = urlparse(str(normalized["postUrl"]))
-        except ValueError:
+            invalid+=1
             continue
-        if link.scheme != "https" or link.hostname not in ("facebook.com", "www.facebook.com", "m.facebook.com"):
+        parsed=safe_post(raw,key,sources[key],now)
+        if not parsed:
+            invalid+=1
             continue
-        if not official_statement(str(normalized["text"])):
-            continue
-        item = media.post_to_item(normalized, sources[key]["url"], now)
-        if not item or item["id"] in seen:
-            continue
-        # Metadata comes from the verified registry, not the untrusted Actor's display name.
-        item.update(source_name=sources[key]["name"], government_official=True,
-                    source_page=sources[key]["url"], collector="government",
-                    finance_priority=sources[key].get("finance_priority", False))
-        items.setdefault(item["id"], item)
-    results = sorted(items.values(), key=lambda x: x["source_published_at"])[:5]
-    state["government_apify_cursor"] = next_cursor
-    health(state, now, "ok", returned=len(rows), unseen=len(results),
-           next_cursor=state["government_apify_cursor"], **metrics)
-    return results
+        disposition,item=parsed
+        returned_pages.add(key)
+        p=pages[key]
+        current=stamp(p.get("last_returned_at"))
+        posted=stamp(item["source_published_at"])
+        if current is None or posted>current:
+            p["last_returned_at"]=posted.isoformat()
+            p["last_post_id"]=item["id"][3:]
+        if item["id"] not in seen and item["id"] not in pending_ids and item["id"] not in review:
+            if disposition=="news":
+                pending.append(item)
+                pending_ids.add(item["id"])
+                items[item["id"]]=item
+            elif disposition=="review":
+                if len(review)>=MAX_REVIEW:
+                    invalid+=1
+                    continue
+                review[item["id"]]={**item,"review_status":"needs_text_review"}
+        p["recent_ids"]=list(dict.fromkeys(p.get("recent_ids",[])+[item["id"][3:]]))[-MAX_RECENT_IDS:]
+    # A dataset response cannot certify every requested page was scanned.
+    # Keep possible gaps visible; prioritize retries fairly, never mark empty pages complete.
+    for k in batch:
+        pages[k]["last_response_at"]=now.isoformat()
+        pages[k]["needs_recovery"]=saturated or bool(invalid) or k not in returned_pages
+    state["government_apify_cursor"]=next_cursor
+    overdue = sum(not pages.get(k,{}).get("last_attempt") or now-stamp(pages[k]["last_attempt"]) > timedelta(hours=12) for k in sources)
+    health(state,now,"ok",returned=len(rows),unseen=len(items),invalid_rows=invalid,overdue_pages=overdue,
+           saturated=saturated,confirmed_returning_pages=len(returned_pages),
+           recovery_pages=sum(bool(pages.get(k,{}).get("needs_recovery")) for k in sources),
+           review_pending=len(review),next_cursor=next_cursor,**metrics)
+    checkpoint()  # pending items, review queue and skip IDs are committed together.
+    return sorted(items.values(),key=lambda x:x["source_published_at"])
+
+
+DIRECT_CHANNELS = (
+    ("IraqiPmo", "دەفتەری میدیایی سەرۆک وەزیرانی عێراق"),
+    ("cabinetmedia", "ئەمانەتداری گشتی ئەنجومەنی وەزیرانی عێراق"),
+    ("iqmofa", "وەزارەتی دەرەوەی عێراق"),
+    ("educationiq", "وەزارەتی پەروەردەی عێراق"),
+)
+
+
+def fetch_direct_government(seen, state, fetch_channel):
+    """Two public official Telegram channels per run, independently of Apify."""
+    result=[]
+    try:
+        cursor=int(state.get("government_direct_cursor",0)) % len(DIRECT_CHANNELS)
+    except (ValueError,TypeError):
+        cursor=0
+    for i in range(2):
+        channel,name=DIRECT_CHANNELS[(cursor+i)%len(DIRECT_CHANNELS)]
+        for item in fetch_channel(channel,seen):
+            try:
+                p=urlparse(item.get("link",""))
+                if p.scheme!="https" or p.netloc!="t.me" or not re.fullmatch("/"+re.escape(channel)+r"/\d+",p.path,re.I):
+                    continue
+            except (TypeError,ValueError):
+                continue
+            if not official_statement(item.get("content","")):
+                continue
+            item.update(source_name=name, government_official=True, collector="government_direct",
+                        topics=["official-government"])
+            result.append(item)
+    state["government_direct_cursor"]=(cursor+2)%len(DIRECT_CHANNELS)
+    return result

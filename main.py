@@ -19,7 +19,7 @@ from international_sources import fetch_international_news
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
 from apify_facebook import fetch_facebook_via_apify
-from government_agent import fetch_government_news
+from government_agent import fetch_government_news, fetch_direct_government
 from finance_sources import fetch_krg_finance, mark_iraq_finance, priority as finance_priority, IRAQ_CHANNEL
 from facebook_public import fetch_facebook_public_posts, discover_public_page_posts, FACEBOOK_PAGE_SHARE_URLS
 
@@ -1464,6 +1464,7 @@ def run_agent():
     # Free direct sources run first; they do not need an Apify account.
     new_items = fetch_krg_finance(seen_ids)
     new_items.extend(mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
+    new_items.extend(fetch_direct_government(seen_ids, state, fetch_telegram_public_channel))
     new_items.extend(fetch_rss_news(seen_ids))
     new_items.extend(fetch_international_news(seen_ids, state=state))
     new_items.extend(fetch_kurdish_news(seen_ids))
@@ -1492,6 +1493,9 @@ def run_agent():
         candidate["topics"] = assessment["topics"]
         if finance_priority(candidate):
             candidate["topics"] = sorted(set(candidate["topics"]) | {"official-finance"})
+            accepted.append(candidate)
+        elif candidate.get("government_official") is True and candidate.get("collector") in ("government","government_direct"):
+            candidate["topics"] = sorted(set(candidate["topics"]) | {"official-government"})
             accepted.append(candidate)
         elif assessment["regional_match"]:
             accepted.append(candidate)

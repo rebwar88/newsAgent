@@ -102,9 +102,8 @@ def fetch_krg_finance(seen, now=None):
         # Avoid old archive pages and limit detail fetches even on a busy day.
         months={(str(d.year),MONTH_EN[d.month-1]) for d in (now.astimezone(LOCAL),now.astimezone(LOCAL)-timedelta(days=1))}
         urls=[u for u in urls if ARTICLE.fullmatch(urlparse(u).path).groups() in months]
-        for u in urls[:3]:
-            if "gov-finance:"+hashlib.sha256(u.encode()).hexdigest() in seen:
-                continue
+        unseen = [u for u in urls if "gov-finance:"+hashlib.sha256(u.encode()).hexdigest() not in seen]
+        for u in unseen[:3]:
             try:
                 detail=requests.get(u,headers=UA,timeout=(4,6),allow_redirects=False)
                 if 200<=detail.status_code<300:
