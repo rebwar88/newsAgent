@@ -6,6 +6,7 @@ not actual Apify invoices. No secrets are written into state.
 """
 import json
 import os
+from pathlib import Path
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -61,22 +62,33 @@ def page_key(url):
         return None
 
 
+def load_builtin_sources():
+    catalog = json.loads(Path(__file__).with_name("government_sources.json").read_text(encoding="utf-8"))
+    if not isinstance(catalog, dict) or catalog.get("schema") != 1 or not isinstance(catalog.get("verified"), list):
+        raise ValueError("invalid built-in registry")
+    return catalog["verified"]
+
+
 def registry():
-    # The newsroom verifies the page against its official institutional website
-    # before adding it. A Facebook display name alone is never evidence.
-    raw = json.loads(os.getenv("GOVERNMENT_FACEBOOK_PAGES") or "[]")
-    if not isinstance(raw, list) or len(raw) > 50:
-        raise ValueError("invalid registry")
+    # Built-in evidence-backed pages are maintained in Git, not entered by users.
+    # An optional variable can add explicitly reviewed pages; it cannot replace the built-ins.
+    custom = json.loads(os.getenv("GOVERNMENT_FACEBOOK_PAGES") or "[]")
+    if not isinstance(custom, list):
+        raise ValueError("invalid custom registry")
     result = {}
     media_keys = {page_key(p) for p in media.FACEBOOK_PAGE_URLS}
-    for entry in raw:
+    for entry in load_builtin_sources() + custom:
         if not isinstance(entry, dict):
             raise ValueError("invalid page entry")
         key = page_key(entry.get("url"))
         name = entry.get("name")
-        if not key or key in result or key in media_keys or not isinstance(name, str) or not name.strip() or len(name) > 150:
+        if not key or key in media_keys or not isinstance(name, str) or not name.strip() or len(name) > 150:
             raise ValueError("invalid or overlapping page")
+        if key in result:
+            continue  # retain the evidence-backed source identity
         result[key] = {"url": entry["url"], "name": name.strip()}
+    if len(result) > 50:
+        raise ValueError("registry exceeds 50 pages")
     return result
 
 
@@ -133,7 +145,7 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         cursor = state.get("government_apify_cursor", 0)
         if type(cursor) is not int or cursor < 0:
             raise ValueError("invalid cursor")
-    except (ValueError, TypeError, OverflowError):
+    except (OSError, ValueError, TypeError, OverflowError):
         health(state, now, "invalid_configuration_or_state")
         return []
     if not sources:
