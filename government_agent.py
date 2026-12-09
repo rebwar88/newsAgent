@@ -184,7 +184,10 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         normalized["postUrl"] = raw.get("postUrl") or raw.get("url") or raw.get("topLevelUrl") or ""
         normalized["time"] = raw.get("time") or raw.get("published_at") or raw.get("timestamp")
         normalized["text"] = raw.get("text") or raw.get("message") or ""
-        link = urlparse(str(normalized["postUrl"]))
+        try:
+            link = urlparse(str(normalized["postUrl"]))
+        except ValueError:
+            continue
         if link.scheme != "https" or link.hostname not in ("facebook.com", "www.facebook.com", "m.facebook.com"):
             continue
         if not official_statement(str(normalized["text"])):
