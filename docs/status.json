@@ -1,9 +1,9 @@
 {
-  "run_id": "49059249037",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/49059249037",
-  "started_at": "2026-12-13T03:01:06.863297+00:00",
-  "finished_at": "2026-12-13T03:01:33.125421+00:00",
-  "duration_seconds": 26.3,
+  "run_id": "49059675447",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/49059675447",
+  "started_at": "2026-12-13T03:05:16.892638+00:00",
+  "finished_at": "2026-12-13T03:06:53.170542+00:00",
+  "duration_seconds": 96.3,
   "exit_code": 0,
   "found": 1,
   "published": 0,
@@ -17,12 +17,12 @@
       "detail": "1 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "blocked",
+      "detail": "Gemini quota exhausted; using safe non-AI fallback."
     },
     "telegram": {
       "status": "unknown",
@@ -34,9 +34,6 @@
     }
   },
   "issues": [
-    "Collection relevance rejected: telegram:الجزيرة الآن",
-    "Collection relevance rejected: telegram:الجزيرة الآن",
-    "Collection relevance rejected: telegram:Standard kurd",
     "Collection relevance rejected: telegram:Standard kurd",
     "Collection relevance rejected: telegram:Rudaw",
     "Collection relevance rejected: telegram:Rudaw",
@@ -53,7 +50,10 @@
     "Collection relevance rejected: telegram:Payam TV",
     "Collection relevance rejected: telegram:Payam TV",
     "Collection relevance rejected: telegram:BasNews",
-    "Collection relevance rejected: telegram:BasNews"
+    "Collection relevance rejected: telegram:BasNews",
+    "Gemini quota exhausted; using safe non-AI fallback.",
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n\\n         \\n{\"id\":\"gen-179'",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
   ],
   "events": [
     {
@@ -65,21 +65,29 @@
       "message": "Found 1 new items."
     },
     {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی کوردی..."
+    },
+    {
+      "stage": "gemini",
+      "message": "Gemini quota exhausted; using safe non-AI fallback."
+    },
+    {
       "stage": "state",
       "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 1 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 1 new items.\nProcessing item from وێبسایتی کوردی...\nGemini quota exhausted; using safe non-AI fallback.\nNon-AI fallback rejected: insufficient Sorani text or article content.\nTranslation fallback deferred: article exceeds safe translation budget.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "kurdish:8967ae7b816b2015932a2ac2",
       "title": "Koçberên li Kobanê daxwaza vegera bi ewle kirin",
       "source": "ANHA",
-      "stage": "waiting_slot",
-      "method": "undecided",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "stage": "blocked_content",
+      "method": "translation",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-12-13T03:00:45.445601+00:00",
-      "updated_at": "2026-12-13T03:01:33.053175+00:00",
+      "updated_at": "2026-12-13T03:06:53.070029+00:00",
       "eligible_at": "2026-12-13T03:02:34.493620+00:00",
       "history": [
         {
@@ -117,6 +125,48 @@
           "at": "2026-12-13T03:01:33.053175+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
           "method": "undecided"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-13T03:06:36.308824+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "undecided"
+        },
+        {
+          "stage": "waiting_gemini",
+          "at": "2026-12-13T03:06:36.321337+00:00",
+          "reason": "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_gemini",
+          "at": "2026-12-13T03:06:36.339276+00:00",
+          "reason": "داواکاری بۆ Gemini نێردراوە",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-13T03:06:36.493625+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-13T03:06:53.050758+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-13T03:06:53.061059+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-12-13T03:06:53.070029+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
+          "method": "translation"
         }
       ]
     }
@@ -2461,6 +2511,6 @@
     "error_type": "platform-feature-disabled"
   },
   "government_apify_health": {},
-  "snapshot_at": "2026-12-13T03:01:33.174279+00:00",
-  "gemini_blocked_until": "2026-12-13T03:01:26.770349+00:00"
+  "snapshot_at": "2026-12-13T03:06:53.230299+00:00",
+  "gemini_blocked_until": "2026-12-13T03:36:36.483482+00:00"
 }
