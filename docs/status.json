@@ -1,12 +1,12 @@
 {
-  "run_id": "49215602120",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/49215602120",
-  "started_at": "2026-12-14T04:55:18.277891+00:00",
-  "finished_at": "2026-12-14T04:58:58.154765+00:00",
-  "duration_seconds": 219.9,
+  "run_id": "49216162808",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/49216162808",
+  "started_at": "2026-12-14T05:00:18.409240+00:00",
+  "finished_at": "2026-12-14T05:01:34.324776+00:00",
+  "duration_seconds": 75.9,
   "exit_code": 0,
-  "found": 6,
-  "published": 2,
+  "found": 4,
+  "published": 0,
   "stages": {
     "fetch": {
       "status": "ok",
@@ -14,26 +14,27 @@
     },
     "discovery": {
       "status": "ok",
-      "detail": "6 items found"
+      "detail": "4 items found"
     },
     "selection": {
       "status": "ok",
       "detail": "Article selected for processing"
     },
     "gemini": {
+      "status": "blocked",
+      "detail": "Gemini quota exhausted; using safe non-AI fallback."
+    },
+    "telegram": {
       "status": "unknown",
       "detail": "No event recorded"
     },
-    "telegram": {
-      "status": "ok",
-      "detail": "Telegram confirmed publication"
-    },
     "state": {
       "status": "ok",
-      "detail": "Completed run. Processed 2 articles."
+      "detail": "Completed run. Processed 0 articles."
     }
   },
   "issues": [
+    "Collection relevance rejected: telegram:NRT",
     "Collection relevance rejected: telegram:Xendan",
     "Collection relevance rejected: telegram:Xendan",
     "Collection relevance rejected: telegram:Xendan",
@@ -51,9 +52,8 @@
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
-    "Non-AI fallback rejected: insufficient Sorani text or article content.",
-    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n\\n         \\n\\n         \\n{\"id\":\"gen-1797224320-bhTJH2uUrht7Cw'",
-    "Non-AI fallback rejected: insufficient Sorani text or article content."
+    "Gemini quota exhausted; using safe non-AI fallback.",
+    "News quality gate rejected article: Persian or Arabic grammatical residue in headline."
   ],
   "events": [
     {
@@ -62,40 +62,32 @@
     },
     {
       "stage": "discovery",
-      "message": "Found 6 new items."
+      "message": "Found 4 new items."
     },
     {
       "stage": "selection",
-      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+      "message": "Processing item from تێلیگرام (@entekhab_ir)..."
     },
     {
-      "stage": "telegram",
-      "message": "Successfully published!"
-    },
-    {
-      "stage": "selection",
-      "message": "Processing item from تێلیگرام (@Khabar_Fouri)..."
-    },
-    {
-      "stage": "telegram",
-      "message": "Successfully published!"
+      "stage": "gemini",
+      "message": "Gemini quota exhausted; using safe non-AI fallback."
     },
     {
       "stage": "state",
-      "message": "Completed run. Processed 2 articles."
+      "message": "Completed run. Processed 0 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 6 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nSuccessfully published!\nProcessing item from تێلیگرام (@Khabar_Fouri)...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nSuccessfully published!\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 2 articles.",
+  "log": "Checking for new articles...\nFound 4 new items.\nProcessing item from تێلیگرام (@entekhab_ir)...\nGemini quota exhausted; using safe non-AI fallback.\nTranslation fallback deferred: article exceeds safe translation budget.\nDuplicate of an already published story (ڕێگاکانی بەردەم بانکی لوبنان لە شاری بەیروت لەلایەن خۆپیشاند); skipping.\nDuplicate of an already published story (ڕێگاکانی بەردەم بانکی لوبنان لە شاری بەیروت لەلایەن خۆپیشاند); skipping.\nDuplicate of an already published story (سوپای پاسداران: ناوەندی پەیوەندی ڕێنمایی ڕادیۆیی فڕۆکە بێفڕۆ); skipping.\nCompleted run. Processed 0 articles.",
   "articles": [
     {
       "id": "dc9ef34460092c1505ffc0f7e3bb4bc2",
       "title": "#صبحانه_خبری",
       "source": "پایگاه خبری انتخاب",
-      "stage": "waiting_slot",
+      "stage": "blocked_content",
       "method": "translation",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
       "received_at": "2026-12-14T04:35:38.098967+00:00",
-      "updated_at": "2026-12-14T04:58:58.057712+00:00",
+      "updated_at": "2026-12-14T05:01:33.939321+00:00",
       "eligible_at": "2026-12-14T05:01:28.007518+00:00",
       "history": [
         {
@@ -223,81 +215,54 @@
           "at": "2026-12-14T04:58:58.057712+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
           "method": "translation"
-        }
-      ]
-    },
-    {
-      "id": "6e18c07b33b09ab9067e887ca57ae089",
-      "title": "اطلاعیه شماره ۲۳ سپاه پاسداران انقلاب اسلامی/مرکز ارتباطات هدایت رادیوییِ پهپادهایِ متجاوز آمریکاییِ حمایت کننده از قاچاق نفت در پایگاه علی السالم کویت درهم کوبیده شد  روابط عمومی سپاه پاسداران انقلاب اسلامی: ",
-      "source": "خبرهای فوری مهم 🔖",
-      "stage": "waiting_turn",
-      "method": "undecided",
-      "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-      "received_at": "2026-12-14T04:45:51.037305+00:00",
-      "updated_at": "2026-12-14T04:45:51.045397+00:00",
-      "eligible_at": null,
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-12-14T04:45:51.037305+00:00",
-          "reason": "",
-          "method": "undecided"
         },
         {
-          "stage": "waiting_turn",
-          "at": "2026-12-14T04:45:51.045397+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        }
-      ]
-    },
-    {
-      "id": "898b0223798fe4c892f55481e7b3f413",
-      "title": "إقفال الطرقات أمام مصرف لبنان في مدينة بيروت من قبل المحتجين ضمن الحراك الشعبي دفاعًا عن الوجود",
-      "source": "صابرين نيوز - Sabereen news",
-      "stage": "waiting_turn",
-      "method": "undecided",
-      "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-      "received_at": "2026-12-14T04:45:51.070347+00:00",
-      "updated_at": "2026-12-14T04:45:51.078326+00:00",
-      "eligible_at": null,
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-12-14T04:45:51.070347+00:00",
-          "reason": "",
-          "method": "undecided"
+          "stage": "selected",
+          "at": "2026-12-14T05:00:49.041069+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
         },
         {
-          "stage": "waiting_turn",
-          "at": "2026-12-14T04:45:51.078326+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        }
-      ]
-    },
-    {
-      "id": "6ec4cb7b1bdee15b48a928ef528c3423",
-      "title": "إقفال الطرقات أمام مصرف لبنان في مدينة بيروت من قبل المحتجين ضمن الحراك الشعبي دفاعًا عن الوجود",
-      "source": "صابرين نيوز - Sabereen news",
-      "stage": "waiting_turn",
-      "method": "undecided",
-      "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-      "received_at": "2026-12-14T04:56:31.812471+00:00",
-      "updated_at": "2026-12-14T04:56:31.832684+00:00",
-      "eligible_at": null,
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-12-14T04:56:31.812471+00:00",
-          "reason": "",
-          "method": "undecided"
+          "stage": "waiting_slot",
+          "at": "2026-12-14T05:00:49.050893+00:00",
+          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+          "method": "translation"
         },
         {
-          "stage": "waiting_turn",
-          "at": "2026-12-14T04:56:31.832684+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
+          "stage": "waiting_gemini",
+          "at": "2026-12-14T05:01:28.012230+00:00",
+          "reason": "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_gemini",
+          "at": "2026-12-14T05:01:28.027209+00:00",
+          "reason": "داواکاری بۆ Gemini نێردراوە",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-14T05:01:28.160134+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-14T05:01:33.922861+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-14T05:01:33.931918+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "blocked_content",
+          "at": "2026-12-14T05:01:33.939321+00:00",
+          "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
+          "method": "translation"
         }
       ]
     }
@@ -2638,7 +2603,7 @@
       ]
     }
   ],
-  "pending_count": 4,
+  "pending_count": 1,
   "apify_health": {
     "actor": "topapi~facebook-page-posts-scraper",
     "checked_at": "2026-12-14T04:10:37.073115+00:00",
@@ -2648,6 +2613,6 @@
     "error_type": "platform-feature-disabled"
   },
   "government_apify_health": {},
-  "snapshot_at": "2026-12-14T04:58:58.207993+00:00",
-  "gemini_blocked_until": "2026-12-14T05:01:18.826751+00:00"
+  "snapshot_at": "2026-12-14T05:01:34.378054+00:00",
+  "gemini_blocked_until": "2026-12-14T05:31:28.151950+00:00"
 }
