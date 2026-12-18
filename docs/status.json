@@ -1,12 +1,12 @@
 {
-  "run_id": "50407198980",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/50407198980",
-  "started_at": "2026-12-18T23:05:19.733789+00:00",
-  "finished_at": "2026-12-18T23:05:43.880396+00:00",
-  "duration_seconds": 24.1,
+  "run_id": "50407930689",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/50407930689",
+  "started_at": "2026-12-18T23:10:19.626185+00:00",
+  "finished_at": "2026-12-18T23:11:19.927591+00:00",
+  "duration_seconds": 60.3,
   "exit_code": 0,
-  "found": 0,
-  "published": 0,
+  "found": 1,
+  "published": 1,
   "stages": {
     "fetch": {
       "status": "ok",
@@ -14,28 +14,26 @@
     },
     "discovery": {
       "status": "ok",
-      "detail": "0 items found"
+      "detail": "1 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "blocked",
+      "detail": "Gemini quota exhausted; using safe non-AI fallback."
     },
     "telegram": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Telegram confirmed publication"
     },
     "state": {
       "status": "ok",
-      "detail": "Completed run. Processed 0 articles."
+      "detail": "Completed run. Processed 1 articles."
     }
   },
   "issues": [
-    "Collection relevance rejected: telegram:الجزيرة الآن",
-    "Collection relevance rejected: telegram:الجزيرة الآن",
     "Collection relevance rejected: telegram:Standard kurd",
     "Collection relevance rejected: telegram:Standard kurd",
     "Collection relevance rejected: telegram:Standard kurd",
@@ -53,7 +51,9 @@
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
-    "Collection relevance rejected: telegram:BasNews"
+    "Collection relevance rejected: telegram:BasNews",
+    "Gemini quota exhausted; using safe non-AI fallback.",
+    "Non-AI fallback rejected: insufficient Sorani text or article content."
   ],
   "events": [
     {
@@ -62,16 +62,107 @@
     },
     {
       "stage": "discovery",
-      "message": "Found 0 new items."
+      "message": "Found 1 new items."
+    },
+    {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+    },
+    {
+      "stage": "gemini",
+      "message": "Gemini quota exhausted; using safe non-AI fallback."
+    },
+    {
+      "stage": "telegram",
+      "message": "Successfully published!"
     },
     {
       "stage": "state",
-      "message": "Completed run. Processed 0 articles."
+      "message": "Completed run. Processed 1 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 0 new items.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 1 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nGemini quota exhausted; using safe non-AI fallback.\nNon-AI fallback rejected: insufficient Sorani text or article content.\nSuccessfully published!\nCompleted run. Processed 1 articles.",
   "articles": [],
   "recent_articles": [
+    {
+      "id": "intl:3c6c964cbefb92bacb6bbe48",
+      "title": "نەوەى محەممەد عەلی کێلی داوای ئازادکردنی محەمەد جەواد و وەفایی سانی پاڵەوانی بۆکسێن دەکات کە سزای لەسێدارەدانی بەسەردا سەپێنراوە",
+      "source": "سایتی - Iran International Persian",
+      "stage": "published",
+      "method": "translation",
+      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+      "received_at": "2026-12-18T23:11:12.495723+00:00",
+      "updated_at": "2026-12-18T23:11:17.259758+00:00",
+      "eligible_at": null,
+      "history": [
+        {
+          "stage": "received",
+          "at": "2026-12-18T23:11:12.495723+00:00",
+          "reason": "",
+          "method": "undecided"
+        },
+        {
+          "stage": "waiting_turn",
+          "at": "2026-12-18T23:11:12.502742+00:00",
+          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
+          "method": "undecided"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-18T23:11:12.517164+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "undecided"
+        },
+        {
+          "stage": "waiting_gemini",
+          "at": "2026-12-18T23:11:12.524041+00:00",
+          "reason": "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_gemini",
+          "at": "2026-12-18T23:11:12.535788+00:00",
+          "reason": "داواکاری بۆ Gemini نێردراوە",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-18T23:11:12.734712+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-18T23:11:12.955815+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "translating",
+          "at": "2026-12-18T23:11:12.962701+00:00",
+          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
+          "method": "translation"
+        },
+        {
+          "stage": "ready",
+          "at": "2026-12-18T23:11:16.604365+00:00",
+          "reason": "دەق ئامادەی ناردنە",
+          "method": "translation"
+        },
+        {
+          "stage": "sending",
+          "at": "2026-12-18T23:11:16.610803+00:00",
+          "reason": "ناردن بۆ تێلیگرام",
+          "method": "translation"
+        },
+        {
+          "stage": "published",
+          "at": "2026-12-18T23:11:17.259758+00:00",
+          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+          "method": "translation"
+        }
+      ]
+    },
     {
       "id": "intl:d651dfee65c8ab0414aca8e9",
       "title": "ڤیکی ئیڤانس، ڕێکخەری باڵای نیشتمانی بۆ پۆلیسی بەرەنگاربوونەوەی تیرۆری بەریتانیا، بە ئێرانی نێودەوڵەتیی ڕاگەیاندووە",
@@ -3016,85 +3107,18 @@
           "method": "source"
         }
       ]
-    },
-    {
-      "id": "893d35929b0dc91886d27419a4dbb8db",
-      "title": "كەمێك پێش ئێستا، رووداوێكی سەختی هاتوچۆ لەسەر رێگەی هەولێر ــ كەركووك رووی دا و سێ كەس گیانیان لەدەست دا و چەن",
-      "source": "تلگرامی - BasNews",
-      "stage": "published",
-      "method": "source",
-      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-      "received_at": "2026-12-18T19:55:56.388173+00:00",
-      "updated_at": "2026-12-18T20:13:12.473702+00:00",
-      "eligible_at": "2026-12-18T20:13:07.971578+00:00",
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-12-18T19:55:56.388173+00:00",
-          "reason": "",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_turn",
-          "at": "2026-12-18T19:55:56.397375+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-12-18T20:11:42.284575+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_slot",
-          "at": "2026-12-18T20:11:42.304854+00:00",
-          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
-          "method": "undecided"
-        },
-        {
-          "stage": "processing_openrouter",
-          "at": "2026-12-18T20:13:07.997334+00:00",
-          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
-          "method": "openrouter"
-        },
-        {
-          "stage": "formatting_source",
-          "at": "2026-12-18T20:13:08.375418+00:00",
-          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
-          "method": "source"
-        },
-        {
-          "stage": "ready",
-          "at": "2026-12-18T20:13:08.383866+00:00",
-          "reason": "دەق ئامادەی ناردنە",
-          "method": "source"
-        },
-        {
-          "stage": "sending",
-          "at": "2026-12-18T20:13:08.391311+00:00",
-          "reason": "ناردن بۆ تێلیگرام",
-          "method": "source"
-        },
-        {
-          "stage": "published",
-          "at": "2026-12-18T20:13:12.473702+00:00",
-          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-          "method": "source"
-        }
-      ]
     }
   ],
   "pending_count": 0,
   "apify_health": {
     "actor": "topapi~facebook-page-posts-scraper",
-    "checked_at": "2026-12-18T21:05:42.609878+00:00",
+    "checked_at": "2026-12-18T23:11:05.494737+00:00",
     "status": "http_error",
     "pages": 3,
     "http_status": 403,
     "error_type": "platform-feature-disabled"
   },
   "government_apify_health": {},
-  "snapshot_at": "2026-12-18T23:05:43.932674+00:00",
-  "gemini_blocked_until": "2026-12-18T23:05:48.842006+00:00"
+  "snapshot_at": "2026-12-18T23:11:19.977081+00:00",
+  "gemini_blocked_until": "2026-12-18T23:41:12.727520+00:00"
 }
