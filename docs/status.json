@@ -1,12 +1,12 @@
 {
-  "run_id": "50544093163",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/50544093163",
-  "started_at": "2026-12-19T21:50:27.155355+00:00",
-  "finished_at": "2026-12-19T21:51:04.196420+00:00",
-  "duration_seconds": 37.0,
+  "run_id": "50544580021",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/50544580021",
+  "started_at": "2026-12-19T21:55:28.429068+00:00",
+  "finished_at": "2026-12-19T21:56:39.218911+00:00",
+  "duration_seconds": 70.8,
   "exit_code": 0,
-  "found": 2,
-  "published": 0,
+  "found": 3,
+  "published": 1,
   "stages": {
     "fetch": {
       "status": "ok",
@@ -14,28 +14,26 @@
     },
     "discovery": {
       "status": "ok",
-      "detail": "2 items found"
+      "detail": "3 items found"
     },
     "selection": {
       "status": "ok",
       "detail": "Article selected for processing"
     },
     "gemini": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "blocked",
+      "detail": "Gemini quota exhausted; using safe non-AI fallback."
     },
     "telegram": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Telegram confirmed publication"
     },
     "state": {
       "status": "ok",
-      "detail": "Completed run. Processed 0 articles."
+      "detail": "Completed run. Processed 1 articles."
     }
   },
   "issues": [
-    "Collection relevance rejected: telegram:Rudaw",
-    "Collection relevance rejected: telegram:Rudaw",
     "Collection relevance rejected: telegram:Rudaw",
     "Collection relevance rejected: telegram:Rudaw",
     "Collection relevance rejected: telegram:NRT",
@@ -51,9 +49,11 @@
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
-    "Non-AI fallback rejected: insufficient Sorani text or article content.",
-    "Non-AI fallback rejected: insufficient Sorani text or article content.",
-    "Non-AI fallback rejected: insufficient Sorani text or article content."
+    "Gemini quota exhausted; using safe non-AI fallback.",
+    "PayamNewsAggregator sync failed (ConnectionError: HTTPSConnectionPool(host='lightslategrey-ibex-825511.hostingersite.com', port=443): Max retries exceeded with url: /api/v1/agent/news (Caused by NewConnectionError(\"HTTPSConnection(host='lightslategre",
+    "WordPress news sync attempt 1/3 failed (ConnectionError).",
+    "WordPress news sync attempt 2/3 failed (ConnectionError).",
+    "WordPress news sync attempt 3/3 failed (ConnectionError)."
   ],
   "events": [
     {
@@ -62,26 +62,26 @@
     },
     {
       "stage": "discovery",
-      "message": "Found 2 new items."
+      "message": "Found 3 new items."
     },
     {
       "stage": "selection",
-      "message": "Processing item from وێبسایتی نێودەوڵەتی..."
+      "message": "Processing item from تێلیگرام (@rudawdigital)..."
     },
     {
-      "stage": "selection",
-      "message": "Processing item from تێلیگرام (@SabrenNewss)..."
+      "stage": "gemini",
+      "message": "Gemini quota exhausted; using safe non-AI fallback."
     },
     {
-      "stage": "selection",
-      "message": "Processing item from تێلیگرام (@ClashReport)..."
+      "stage": "telegram",
+      "message": "Successfully published!"
     },
     {
       "stage": "state",
-      "message": "Completed run. Processed 0 articles."
+      "message": "Completed run. Processed 1 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 2 new items.\nProcessing item from وێبسایتی نێودەوڵەتی...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nProcessing item from تێلیگرام (@SabrenNewss)...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nProcessing item from تێلیگرام (@ClashReport)...\nNon-AI fallback rejected: insufficient Sorani text or article content.\nCompleted run. Processed 0 articles.",
+  "log": "Checking for new articles...\nFound 3 new items.\nProcessing item from تێلیگرام (@rudawdigital)...\nGemini quota exhausted; using safe non-AI fallback.\nSuccessfully published!\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 1 articles.",
   "articles": [
     {
       "id": "7887e8ab3d3ae282c47b446a6c8669ed",
@@ -473,12 +473,12 @@
       "id": "intl:94f4f7de8ec56fa5a9996882",
       "title": "‘Massacre them all’: French pupils from Jewish schools sent to help Israeli army during Gaza genocide",
       "source": "Middle East Eye",
-      "stage": "blocked_content",
+      "stage": "waiting_slot",
       "method": "translation",
-      "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
+      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
       "received_at": "2026-12-19T21:35:52.457179+00:00",
-      "updated_at": "2026-12-19T21:51:03.477012+00:00",
-      "eligible_at": "2026-12-19T21:41:40.731330+00:00",
+      "updated_at": "2026-12-19T21:56:39.133905+00:00",
+      "eligible_at": "2026-12-19T21:59:39.100561+00:00",
       "history": [
         {
           "stage": "received",
@@ -617,11 +617,96 @@
           "at": "2026-12-19T21:51:03.477012+00:00",
           "reason": "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە",
           "method": "translation"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-19T21:56:39.126052+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "translation"
+        },
+        {
+          "stage": "waiting_slot",
+          "at": "2026-12-19T21:56:39.133905+00:00",
+          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+          "method": "translation"
         }
       ]
     }
   ],
   "recent_articles": [
+    {
+      "id": "7a942c5bc6e7e766caca0ec811fe882e",
+      "title": "شاخەوان عەبدوڵڵا، سەرۆکی فراکسیۆنی پارتی لە پەرلەمانی عێراق بۆ رووداو: پێویستە بەر لە کۆبونەوەی داهاتووی ئەنجو",
+      "source": "تلگرامی - Rudaw",
+      "stage": "published",
+      "method": "source",
+      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+      "received_at": "2026-12-19T21:55:51.451525+00:00",
+      "updated_at": "2026-12-19T21:55:52.994662+00:00",
+      "eligible_at": null,
+      "history": [
+        {
+          "stage": "received",
+          "at": "2026-12-19T21:55:51.451525+00:00",
+          "reason": "",
+          "method": "undecided"
+        },
+        {
+          "stage": "waiting_turn",
+          "at": "2026-12-19T21:55:51.461810+00:00",
+          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
+          "method": "undecided"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-19T21:55:51.474998+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "undecided"
+        },
+        {
+          "stage": "waiting_gemini",
+          "at": "2026-12-19T21:55:51.481892+00:00",
+          "reason": "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_gemini",
+          "at": "2026-12-19T21:55:51.494900+00:00",
+          "reason": "داواکاری بۆ Gemini نێردراوە",
+          "method": "gemini"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-19T21:55:51.628669+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-19T21:55:51.898490+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "ready",
+          "at": "2026-12-19T21:55:51.907813+00:00",
+          "reason": "دەق ئامادەی ناردنە",
+          "method": "source"
+        },
+        {
+          "stage": "sending",
+          "at": "2026-12-19T21:55:51.914551+00:00",
+          "reason": "ناردن بۆ تێلیگرام",
+          "method": "source"
+        },
+        {
+          "stage": "published",
+          "at": "2026-12-19T21:55:52.994662+00:00",
+          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+          "method": "source"
+        }
+      ]
+    },
     {
       "id": "033b4b3869d3db5a773b7023afcab32e",
       "title": "مات گایتز: چیتر پارە بۆ ئۆکرانیا نەماوە. چیتر خوێنی ئەمریکی بۆ ئیسرائیل نەماوە. هیچ",
@@ -3476,91 +3561,6 @@
           "method": "translation"
         }
       ]
-    },
-    {
-      "id": "3c003d217f9ceff3071d90a640c9c59d",
-      "title": "بنیامین ناتانیاهۆ، کەسایەتی ئۆپۆزسیۆنی ئیسرائیل:: یایر گۆڵان، فاشیست، وەزیری دیکتاتۆری ناوخۆ، توندوتیژییەکی بێ وێنە",
-      "source": "تلگرامی - Clash Report",
-      "stage": "published",
-      "method": "translation",
-      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-      "received_at": "2026-12-19T20:06:09.607343+00:00",
-      "updated_at": "2026-12-19T20:12:24.007814+00:00",
-      "eligible_at": "2026-12-19T20:12:19.532771+00:00",
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-12-19T20:06:09.607343+00:00",
-          "reason": "",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_turn",
-          "at": "2026-12-19T20:06:09.617059+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-12-19T20:09:03.481154+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_slot",
-          "at": "2026-12-19T20:09:03.490668+00:00",
-          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-12-19T20:11:36.714892+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_slot",
-          "at": "2026-12-19T20:11:36.725142+00:00",
-          "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
-          "method": "undecided"
-        },
-        {
-          "stage": "processing_openrouter",
-          "at": "2026-12-19T20:12:19.545725+00:00",
-          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
-          "method": "openrouter"
-        },
-        {
-          "stage": "formatting_source",
-          "at": "2026-12-19T20:12:19.785986+00:00",
-          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
-          "method": "source"
-        },
-        {
-          "stage": "translating",
-          "at": "2026-12-19T20:12:19.796180+00:00",
-          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
-          "method": "translation"
-        },
-        {
-          "stage": "ready",
-          "at": "2026-12-19T20:12:21.029570+00:00",
-          "reason": "دەق ئامادەی ناردنە",
-          "method": "translation"
-        },
-        {
-          "stage": "sending",
-          "at": "2026-12-19T20:12:21.076496+00:00",
-          "reason": "ناردن بۆ تێلیگرام",
-          "method": "translation"
-        },
-        {
-          "stage": "published",
-          "at": "2026-12-19T20:12:24.007814+00:00",
-          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-          "method": "translation"
-        }
-      ]
     }
   ],
   "pending_count": 3,
@@ -3573,6 +3573,6 @@
     "error_type": "platform-feature-disabled"
   },
   "government_apify_health": {},
-  "snapshot_at": "2026-12-19T21:51:04.277269+00:00",
-  "gemini_blocked_until": "2026-12-19T21:51:28.839298+00:00"
+  "snapshot_at": "2026-12-19T21:56:39.270852+00:00",
+  "gemini_blocked_until": "2026-12-19T22:25:51.618331+00:00"
 }
