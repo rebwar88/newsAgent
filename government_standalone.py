@@ -38,6 +38,19 @@ def collect(store):
 
 
 def self_test():
+    from government_public import parse_page
+    import json
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    source = {"url":"https://www.facebook.com/testpage","name":"test","finance_priority":True}
+    post = {"@type":"SocialMediaPosting","author":{"url":source["url"]},"url":source["url"]+"/posts/123",
+            "datePublished":now.isoformat(),"text":"Official statement with enough public content."}
+    def parsed():
+        tag = '<script type="application/ld+json">'+json.dumps(post)+'</script>'
+        return list(parse_page(tag,"page:testpage",source,now))
+    assert parsed()[0][0]=="news"
+    post["author"]["url"]="https://www.facebook.com/different"
+    assert not parsed()
     storage = isolated_storage()
     assert len(registry()) >= 40
     with tempfile.TemporaryDirectory() as root:
@@ -150,9 +163,20 @@ def main():
         if action == "collect":
             collect(store)
         elif action == "direct":
-            direct(store)
             from government_delivery import deliver
+            from government_public import scan
+            errors = []
+            for task in (direct, scan):
+                try:
+                    task(store)
+                except Exception as exc:
+                    if store.failed:
+                        raise
+                    errors.append(task.__name__)
+                    print("GOV_CHECK_FAILED",task.__name__,type(exc).__name__)
             deliver(store, live=flag("GOV_LIVE"))
+            if errors:
+                raise RuntimeError("Incomplete government checks: "+",".join(errors))
         elif action == "overlap":
             from government_review_admin import list_private
             list_private({"government_review_queue":store.state.get("government_overlap",{})})
