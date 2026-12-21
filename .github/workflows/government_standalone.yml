@@ -2,9 +2,9 @@ name: Government Facebook intake
 on:
   push:
     branches: [main, fix/gov-delivery]
-    paths: [government_delivery.py, test_government_delivery.py, government_standalone.py, .github/workflows/government_standalone.yml]
+    paths: [government_public.py, government_delivery.py, test_government_delivery.py, government_standalone.py, .github/workflows/government_standalone.yml]
   schedule:
-    - cron: '27 * * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       operation:
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-      - run: pip install -r requirements-json.txt requests
+      - run: pip install -r requirements-json.txt requests beautifulsoup4
       - run: python government_standalone.py
       - run: python -m unittest test_government_delivery -v
   government:
@@ -95,5 +95,5 @@ jobs:
           GOVERNMENT_STATE_KEY: ${{ secrets.GOVERNMENT_STATE_KEY }}
           FB_AUTH: ${{ vars.GOVERNMENT_APIFY_AUTHORIZED }}
         run: |
-          if [ "$FB_AUTH" != true ]; then echo "::warning::Facebook collection disabled (authorization flag absent)."; fi
+          if [ "$FB_AUTH" != true ]; then echo "::warning::Paid Facebook collection disabled (authorization flag absent)."; fi
           python government_standalone.py
