@@ -1,12 +1,12 @@
 {
-  "run_id": "50714114576",
-  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/50714114576",
-  "started_at": "2026-12-21T02:25:22.464788+00:00",
-  "finished_at": "2026-12-21T02:26:03.004791+00:00",
-  "duration_seconds": 40.5,
+  "run_id": "50714676183",
+  "run_url": "https://github.com/rebwar88/newsAgent/actions/runs/50714676183",
+  "started_at": "2026-12-21T02:30:24.213926+00:00",
+  "finished_at": "2026-12-21T02:31:32.688703+00:00",
+  "duration_seconds": 68.5,
   "exit_code": 0,
   "found": 0,
-  "published": 0,
+  "published": 1,
   "stages": {
     "fetch": {
       "status": "ok",
@@ -17,24 +17,23 @@
       "detail": "0 items found"
     },
     "selection": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Article selected for processing"
     },
     "gemini": {
       "status": "unknown",
       "detail": "No event recorded"
     },
     "telegram": {
-      "status": "unknown",
-      "detail": "No event recorded"
+      "status": "ok",
+      "detail": "Telegram confirmed publication"
     },
     "state": {
       "status": "ok",
-      "detail": "Completed run. Processed 0 articles."
+      "detail": "Completed run. Processed 1 articles."
     }
   },
   "issues": [
-    "Collection relevance rejected: telegram:Rudaw",
     "Collection relevance rejected: telegram:Rudaw",
     "Collection relevance rejected: telegram:Rudaw",
     "Collection relevance rejected: telegram:Rudaw",
@@ -53,7 +52,8 @@
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
     "Collection relevance rejected: telegram:BasNews",
-    "Collection relevance rejected: telegram:BasNews"
+    "Collection relevance rejected: telegram:BasNews",
+    "OpenRouter openrouter/free failed (JSONDecodeError). HTTP 200, body starts: '\\n         \\n\\n         \\n{\"id\":\"gen-1797820283-BAgyQb7569HCEFMsnVbv\",\"object\":\"chat'"
   ],
   "events": [
     {
@@ -65,21 +65,30 @@
       "message": "Found 0 new items."
     },
     {
+      "stage": "selection",
+      "message": "Processing item from وێبسایتی کوردی..."
+    },
+    {
+      "stage": "telegram",
+      "message": "Successfully published!"
+    },
+    {
       "stage": "state",
-      "message": "Completed run. Processed 0 articles."
+      "message": "Completed run. Processed 1 articles."
     }
   ],
-  "log": "Checking for new articles...\nFound 0 new items.\nWaiting for next publishing slot; queue saved.\nCompleted run. Processed 0 articles.",
-  "articles": [
+  "log": "Checking for new articles...\nFound 0 new items.\nProcessing item from وێبسایتی کوردی...\nSuccessfully published!\nCompleted run. Processed 1 articles.",
+  "articles": [],
+  "recent_articles": [
     {
       "id": "kurdish:02d5e4050eec9443b6c852d7",
       "title": "له‌ كه‌ركوك ده‌ست به‌سه‌ر ملیۆنێك دۆلاردا گیرا",
-      "source": "Xendan",
-      "stage": "waiting_slot",
-      "method": "undecided",
-      "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
+      "source": "سایتی - Xendan",
+      "stage": "published",
+      "method": "source",
+      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
       "received_at": "2026-12-21T02:21:28.147094+00:00",
-      "updated_at": "2026-12-21T02:26:02.913791+00:00",
+      "updated_at": "2026-12-21T02:31:30.568884+00:00",
       "eligible_at": "2026-12-21T02:27:57.305927+00:00",
       "history": [
         {
@@ -117,11 +126,45 @@
           "at": "2026-12-21T02:26:02.913791+00:00",
           "reason": "چاوەڕوانی کاتی بڵاوکردنەوە؛ ئامادەکردنی دەق دوای نۆرە",
           "method": "undecided"
+        },
+        {
+          "stage": "selected",
+          "at": "2026-12-21T02:31:23.692087+00:00",
+          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
+          "method": "undecided"
+        },
+        {
+          "stage": "processing_openrouter",
+          "at": "2026-12-21T02:31:23.702286+00:00",
+          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
+          "method": "openrouter"
+        },
+        {
+          "stage": "formatting_source",
+          "at": "2026-12-21T02:31:29.656242+00:00",
+          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
+          "method": "source"
+        },
+        {
+          "stage": "ready",
+          "at": "2026-12-21T02:31:29.670887+00:00",
+          "reason": "دەق ئامادەی ناردنە",
+          "method": "source"
+        },
+        {
+          "stage": "sending",
+          "at": "2026-12-21T02:31:29.679217+00:00",
+          "reason": "ناردن بۆ تێلیگرام",
+          "method": "source"
+        },
+        {
+          "stage": "published",
+          "at": "2026-12-21T02:31:30.568884+00:00",
+          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
+          "method": "source"
         }
       ]
-    }
-  ],
-  "recent_articles": [
+    },
     {
       "id": "kurdish:be54b36b5407344a119a7355",
       "title": "ڕۆیته‌رز: دو هه‌زار چه‌كداری حزبوڵا هێشتا له‌ جورف سه‌خرن و دژی فه‌رمانی زه‌یدین",
@@ -2766,76 +2809,9 @@
           "method": "translation"
         }
       ]
-    },
-    {
-      "id": "intl:c8e519bf104373c24cee9aa5",
-      "title": "وەزارەتی پەروەردە داخستنی قوتابخانەکانی سەرتاسەری لە 1 تا 5ی کانوونی دووەمی ڕاگەیاند",
-      "source": "سایتی - Iran International Persian",
-      "stage": "published",
-      "method": "translation",
-      "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-      "received_at": "2026-12-20T20:56:16.990517+00:00",
-      "updated_at": "2026-12-20T20:57:40.785638+00:00",
-      "eligible_at": null,
-      "history": [
-        {
-          "stage": "received",
-          "at": "2026-12-20T20:56:16.990517+00:00",
-          "reason": "",
-          "method": "undecided"
-        },
-        {
-          "stage": "waiting_turn",
-          "at": "2026-12-20T20:56:16.999324+00:00",
-          "reason": "چاوەڕوانی نۆرەی سەرچاوە",
-          "method": "undecided"
-        },
-        {
-          "stage": "selected",
-          "at": "2026-12-20T20:57:36.774010+00:00",
-          "reason": "نۆرەی ئەم سەرچاوەیە هاتووە",
-          "method": "undecided"
-        },
-        {
-          "stage": "processing_openrouter",
-          "at": "2026-12-20T20:57:36.782835+00:00",
-          "reason": "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter",
-          "method": "openrouter"
-        },
-        {
-          "stage": "formatting_source",
-          "at": "2026-12-20T20:57:36.952638+00:00",
-          "reason": "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی",
-          "method": "source"
-        },
-        {
-          "stage": "translating",
-          "at": "2026-12-20T20:57:36.986187+00:00",
-          "reason": "وەرگێڕانی جێگرەوە بەبێ AI",
-          "method": "translation"
-        },
-        {
-          "stage": "ready",
-          "at": "2026-12-20T20:57:40.347099+00:00",
-          "reason": "دەق ئامادەی ناردنە",
-          "method": "translation"
-        },
-        {
-          "stage": "sending",
-          "at": "2026-12-20T20:57:40.355220+00:00",
-          "reason": "ناردن بۆ تێلیگرام",
-          "method": "translation"
-        },
-        {
-          "stage": "published",
-          "at": "2026-12-20T20:57:40.785638+00:00",
-          "reason": "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە",
-          "method": "translation"
-        }
-      ]
     }
   ],
-  "pending_count": 1,
+  "pending_count": 0,
   "apify_health": {
     "actor": "topapi~facebook-page-posts-scraper",
     "checked_at": "2026-12-21T02:21:11.400137+00:00",
@@ -2847,6 +2823,6 @@
     "next_cursor": 0
   },
   "government_apify_health": {},
-  "snapshot_at": "2026-12-21T02:26:03.067575+00:00",
+  "snapshot_at": "2026-12-21T02:31:32.750065+00:00",
   "gemini_blocked_until": "2026-12-21T02:51:28.387196+00:00"
 }
