@@ -36,7 +36,7 @@ jobs:
   # Operator confirmed standalone use on 2026-12-21. Explicit false disables paid collection.
   government:
     if: >-
-      github.ref == 'refs/heads/main' && (github.event_name != 'push' || github.event.head_commit.message == 'Activate confirmed government Facebook intake') &&
+      github.ref == 'refs/heads/main' && github.event_name != 'push' &&
       inputs.operation != 'test' && inputs.operation != 'direct' &&
       ((github.event_name == 'workflow_dispatch' && inputs.operation != 'collect') ||
        (vars.GOVERNMENT_STANDALONE_ENABLED == 'true' &&
@@ -54,7 +54,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-      - run: pip install -r requirements-json.txt requests
+      - run: pip install -r requirements-json.txt requests Pillow
       - if: github.event_name != 'workflow_dispatch' || inputs.operation == 'collect'
         continue-on-error: true
         run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-script-arab tesseract-ocr-eng
@@ -89,6 +89,30 @@ jobs:
         with:
           python-version: '3.10'
       - run: pip install -r requirements-json.txt requests beautifulsoup4
+      - name: Check OCR on saved notices without an Actor run
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GOVERNMENT_STATE_KEY: ${{ secrets.GOVERNMENT_STATE_KEY }}
+        run: |
+          pip install Pillow
+          sudo apt-get update -qq
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-script-arab tesseract-ocr-eng
+          python - <<'PY'
+          import os
+          from government_standalone import isolated_storage, process_review_queue
+          store = isolated_storage().GitJsonState(os.environ["GOVERNMENT_STATE_KEY"])
+          try:
+              for item in store.state.get("government_review_queue",{}).values():
+                  if item.get("ocr_error") == "ModuleNotFoundError":
+                      item.pop("ocr_attempt_at",None)
+              process_review_queue(store.state,store.durable_checkpoint)
+              print("GOVERNMENT_OCR errors", [i.get("ocr_error") for i in store.state.get("government_review_queue",{}).values() if i.get("ocr_error")])
+          finally:
+              if not store.failed:
+                  store.release()
+              store.close()
+          PY
       - name: Check direct government sources without paid requests
         env:
           GOV_ACTION: direct
