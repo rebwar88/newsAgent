@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 import requests
+from government_tags import tag
 
 
 def telegram(method, payload):
@@ -61,7 +62,8 @@ def alert(item, now):
     elif published.tzinfo is None or not timedelta(0) <= now-published <= timedelta(hours=48):
         return
     title = item.get("title","") if parsed.netloc=="gov.krd" else ""
-    return "بڵاوکراوەی فەرمی | "+item["source_name"]+"\n"+(title[:300]+"\n" if title else "")+url
+    hashtags = " ".join("#"+label for label in tag(item))
+    return hashtags+"\n"+item["source_name"]+"\n"+(title[:300]+"\n" if title else "")+url
 
 
 def deliver(store, live=False):
@@ -98,7 +100,9 @@ def deliver(store, live=False):
         counts["eligible"] += 1
         if not live or counts["sent"] >= 5:
             continue
-        receipts[uid] = {"status":"unconfirmed","at":now.isoformat()}
+        receipts[uid] = {"status":"unconfirmed","at":now.isoformat(),
+                         "topics":item["topics"],"tags":item["tags"],
+                         "government_region":item.get("government_region")}
         store.durable_checkpoint()
         result = telegram("sendMessage", {"chat_id":chat, "text":body,
                           "link_preview_options":{"is_disabled":True}})
