@@ -69,6 +69,73 @@ def self_test():
     print("Government-only checkpoint, budget and cooldown verified")
 
 
+def direct(store):
+    import re
+    import requests
+    from bs4 import BeautifulSoup
+    from datetime import datetime, timezone, timedelta
+    from government_agent import DIRECT_CHANNELS, official_statement
+    from finance_sources import fetch_krg_finance, IRAQ_NAME
+
+    pending = store.state["pending_items"]
+    known = store.seen.union(row["id"] for row in pending)
+    now = datetime.now(timezone.utc)
+    added = 0
+    readable = 0
+    for channel, name in (*DIRECT_CHANNELS, ("mofiraq", IRAQ_NAME)):
+        try:
+            res = requests.get("https://t.me/s/" + channel, timeout=(5,12),
+                               headers={"User-Agent":"Mozilla/5.0"}, allow_redirects=False)
+            res.raise_for_status()
+        except requests.RequestException:
+            print("GOV_SOURCE", channel, "unavailable")
+            continue
+        rows = BeautifulSoup(res.content, "html.parser", from_encoding="utf-8").select(".tgme_widget_message[data-post]")
+        recent = matched = parsed = 0
+        for row in rows:
+            ref = row["data-post"]
+            if not re.fullmatch(re.escape(channel) + r"/[0-9]+", ref, re.I):
+                continue
+            try:
+                posted = datetime.fromisoformat(row.select_one("time[datetime]")["datetime"].replace("Z","+00:00"))
+                age = now - posted
+            except (ValueError,KeyError,TypeError):
+                continue
+            parsed += 1
+            if not timedelta(0) <= age <= timedelta(hours=48):
+                continue
+            recent += 1
+            node = row.select_one(".tgme_widget_message_text")
+            body = node.get_text("\n",strip=True) if node else ""
+            if len(body)<30 or (channel!="mofiraq" and not official_statement(body)):
+                continue
+            matched += 1
+            uid = "gov-tg:" + ref.lower()
+            if uid in known:
+                continue
+            if len(pending)>=1992:
+                raise RuntimeError("Government inbox full")
+            pending.append(dict(id=uid, source_name=name, source=name, source_type="telegram",
+                government_official=True, collector="government_direct", finance_priority=channel=="mofiraq",
+                content=body, title="", link="https://t.me/"+ref, fetched_at=now.isoformat(),
+                source_published_at=posted.isoformat()))
+            known.add(uid)
+            added += 1
+            print("GOV_NEW", "https://t.me/"+ref, posted.isoformat())
+        readable += bool(parsed)
+        print("GOV_SOURCE", channel, "parsed",parsed,"recent",recent,"matched",matched)
+    for item in fetch_krg_finance(known,now):
+        if item["id"] not in known and len(pending)<1992:
+            pending.append(item)
+            known.add(item["id"])
+            added += 1
+            print("GOV_NEW",item["link"],item["source_published_at"])
+    store.durable_checkpoint()
+    print("GOV_DIRECT added",added,"readable_channels",readable,"inbox",len(pending))
+    if not readable and not added:
+        raise RuntimeError("No readable Telegram channels; coverage unknown")
+
+
 def main():
     action = os.getenv("GOV_ACTION", "test")
     if action == "test":
@@ -78,10 +145,12 @@ def main():
             flag("GOVERNMENT_AGENT_ENABLED") and os.getenv("GOVERNMENT_APIFY_TOKEN")):
         raise RuntimeError("Missing government activation or credential")
     key = os.environ["GOVERNMENT_STATE_KEY"]
-    store = isolated_storage().GitJsonState(key, bootstrap=action == "collect")
+    store = isolated_storage().GitJsonState(key, bootstrap=action in ("collect","direct"))
     try:
         if action == "collect":
             collect(store)
+        elif action == "direct":
+            direct(store)
         elif action == "list":
             from government_review_admin import list_private
             list_private(store.state)
