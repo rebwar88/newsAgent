@@ -151,6 +151,11 @@ def main():
             collect(store)
         elif action == "direct":
             direct(store)
+            from government_delivery import deliver
+            deliver(store, live=flag("GOV_LIVE"))
+        elif action == "overlap":
+            from government_review_admin import list_private
+            list_private({"government_review_queue":store.state.get("government_overlap",{})})
         elif action == "list":
             from government_review_admin import list_private
             list_private(store.state)
