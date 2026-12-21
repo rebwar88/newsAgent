@@ -9,7 +9,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [test, collect, list, inbox, approve, reject, acknowledge]
+        options: [test, direct, collect, list, inbox, approve, reject, acknowledge]
         default: test
       post_id:
         description: Government post ID for decisions or acknowledgment
@@ -35,7 +35,7 @@ jobs:
   government:
     if: >-
       github.ref == 'refs/heads/main' && github.event_name != 'push' &&
-      inputs.operation != 'test' &&
+      inputs.operation != 'test' && inputs.operation != 'direct' &&
       ((github.event_name == 'workflow_dispatch' && inputs.operation != 'collect') ||
        (vars.GOVERNMENT_STANDALONE_ENABLED == 'true' &&
         vars.GOVERNMENT_APIFY_AUTHORIZED == 'true' &&
@@ -68,3 +68,28 @@ jobs:
           TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python government_standalone.py
+  direct:
+    if: >-
+      github.ref == 'refs/heads/main' && vars.GOVERNMENT_STANDALONE_ENABLED == 'true' &&
+      (github.event_name == 'schedule' || github.event_name == 'push' || inputs.operation == 'direct')
+    concurrency:
+      group: government-only-intake
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements-json.txt requests beautifulsoup4
+      - name: Check direct government sources without paid requests
+        env:
+          GOV_ACTION: direct
+          GOVERNMENT_STATE_KEY: ${{ secrets.GOVERNMENT_STATE_KEY }}
+          FB_AUTH: ${{ vars.GOVERNMENT_APIFY_AUTHORIZED }}
+        run: |
+          if [ "$FB_AUTH" != true ]; then echo "::warning::Facebook collection disabled (authorization flag absent)."; fi
+          python government_standalone.py
