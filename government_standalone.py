@@ -166,7 +166,8 @@ def main():
         if action == "collect":
             collect(store)
         elif action == "direct":
-            from government_delivery import deliver
+            import json
+            from government_bridge import reconcile
             from government_public import scan
             errors = []
             for task in (direct, scan):
@@ -177,7 +178,9 @@ def main():
                         raise
                     errors.append(task.__name__)
                     print("GOV_CHECK_FAILED",task.__name__,type(exc).__name__)
-            deliver(store, live=flag("GOV_LIVE"))
+            if not flag("INDEPENDENT_DISTRIBUTION_ENABLED"):
+                reconcile(store, set(json.loads(Path("seen_urls.json").read_text())))
+            print("Government intake staged for newsAgent; no direct publishing")
             if errors:
                 raise RuntimeError("Incomplete government checks: "+",".join(errors))
         elif action == "overlap":

@@ -37,9 +37,16 @@ def first_media(article, kind):
     return None
 
 
+def government_metadata(article):
+    if article.get("government_official") is not True:
+        return {}
+    return {key:article[key] for key in ("government_official","government_region","topics","tags") if key in article}
+
+
 def pna_payload(job):
     a, text = job["article"], job["prepared"]
     return {"items": [{
+        **government_metadata(a),
         "id": str(a["id"]), "source_type": str(a.get("source_type") or "unknown")[:40],
         "source_name": str(a.get("source_name") or a.get("source") or "نەناسراو")[:190],
         "title": text["title"][:700], "content": text["body"][:200000],
@@ -63,7 +70,7 @@ def wordpress_payload(job):
             if url and url.startswith("https://") and url not in seen:
                 seen.add(url)
                 media.append({"type": kind, "url": url, "alt": text["title"]})
-    return {"id": str(a["id"]), "title": text["title"], "body": text["body"],
+    return {**government_metadata(a), "id": str(a["id"]), "title": text["title"], "body": text["body"],
             "source": str(a.get("source_name") or a.get("source") or "Telegram"),
             "source_url": public_link(a.get("link")) or "",
             "image_url": first_media(a, "image") or "",

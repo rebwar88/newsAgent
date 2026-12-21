@@ -12,6 +12,8 @@ import time
 import feedparser
 from bs4 import BeautifulSoup
 import editorial
+import government_bridge
+from government_tags import tag as tag_government
 import sorani_quality
 import distribution_engine as distribution
 from distribution_transports import send_json as send_distribution_json
@@ -125,7 +127,7 @@ def load_publication_state():
             state = json.load(f)
         if not isinstance(state, dict):
             raise ValueError("Expected object")
-        return state
+        return government_bridge.protect(state, decrypt=True)
     except (OSError, ValueError) as exc:
         raise RuntimeError(f"Invalid publication state: {exc}")
 
@@ -135,7 +137,7 @@ def save_publication_state(state):
             raise RuntimeError("Private publication state mismatch")
         PRIVATE_STORE.checkpoint()
         return
-    atomic_json_write(PUBLISH_STATE_FILE, state)
+    atomic_json_write(PUBLISH_STATE_FILE, government_bridge.protect(state))
 
 def is_breaking(item):
     if finance_priority(item):
@@ -832,6 +834,8 @@ def publication_source(item):
 def publication_credit(item):
     """Show source publication time, or explicitly label the collection time."""
     label = publication_source(item)
+    if item.get('government_official') is True:
+        label += ' ' + ' '.join('#'+t for t in tag_government(item))
     if item.get("international_source"):
         byline = " ".join(str(item.get("source_byline") or "").split())[:120]
         if byline:
@@ -1268,6 +1272,7 @@ def send_news_to_dashboard(item, prepared_text):
         "title": title,
         "body": body,
         "source": str(item.get("source_name") or item.get("source") or "Telegram"),
+        **government_bridge.fields(item),
         "source_url": str(item.get("link") or ""),
         "image_url": first_image_url,
         "media": media,
@@ -1380,6 +1385,7 @@ def sync_pending_aggregator_news(state, new_items):
             if not isinstance(audio_url, str) or not audio_url.startswith(("https://", "http://")):
                 audio_url = None
             payload_items.append({
+                **government_bridge.fields(item),
                 "id": str(item.get("id", "")),
                 "source_type": str(item.get("source_type") or "unknown")[:40],
                 "source_name": str(item.get("source_name") or item.get("source") or "نەناسراو")[:190],
@@ -1463,7 +1469,8 @@ def run_agent():
         if not AGGREGATOR_SYNC_ONLY:
             retry_pending_dashboard_news(state)
     # Free direct sources run first; they do not need an Apify account.
-    new_items = fetch_krg_finance(seen_ids)
+    new_items = government_bridge.receive(seen_ids, state.get("pending_items", []))
+    new_items.extend(fetch_krg_finance(seen_ids))
     new_items.extend(mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
     new_items.extend(fetch_direct_government(seen_ids, state, fetch_telegram_public_channel))
     new_items.extend(fetch_rss_news(seen_ids))
@@ -1496,6 +1503,7 @@ def run_agent():
         assessment = editorial.assess_relevance(candidate.get("title", ""), candidate.get("content", ""))
         candidate["relevance"] = assessment
         candidate["topics"] = assessment["topics"]
+        tag_government(candidate)
         if finance_priority(candidate):
             candidate["topics"] = sorted(set(candidate["topics"]) | {"official-finance"})
             accepted.append(candidate)

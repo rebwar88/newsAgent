@@ -90,6 +90,8 @@ def legacy_snapshot(root):
     for item in state.get("pending_items", []):
         if not isinstance(item, dict):
             raise CheckpointError("Invalid legacy pending article")
+        if item.get("government_sealed"):
+            raise CheckpointError("Drain protected government items before migration")
         if item.get("telegram_delivery") or item.get("telegram_media_sent") or (item.get("progress") or {}).get("stage") in (
             "sending", "published", "delivery_failed", "sending_to_aggregator", "aggregator_queued"
         ):
@@ -98,7 +100,7 @@ def legacy_snapshot(root):
 
 
 class GitJsonState:
-    def __init__(self, key, bootstrap=False, root=None, remote="origin", now=utcnow):
+    def __init__(self, key, bootstrap=False, root=None, remote="origin", now=utcnow, read_only=False):
         try:
             self.fernet = Fernet(key.encode("ascii") if isinstance(key, str) else key)
         except (ValueError, TypeError, UnicodeError):
@@ -123,6 +125,9 @@ class GitJsonState:
                 raise CheckpointError("Encrypted state branch absent; explicit migration required")
             self.state, seen = legacy_snapshot(self.root)
             self.seen = set(seen)
+        if read_only:
+            self.closed = True
+            return
         # Claim before reading/sending remote news. A separate worker cannot
         # acquire until our lease expires or is explicitly released.
         self.durable_checkpoint(acquire=True)
