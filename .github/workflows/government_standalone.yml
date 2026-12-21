@@ -106,7 +106,14 @@ jobs:
               for item in store.state.get("government_review_queue",{}).values():
                   if item.get("ocr_error") == "ModuleNotFoundError":
                       item.pop("ocr_attempt_at",None)
-              process_review_queue(store.state,store.durable_checkpoint)
+              for _ in range(9):
+                  queue = store.state.get("government_review_queue",{})
+                  if not any(i.get("ocr_error")=="ModuleNotFoundError" or i.get("review_status")=="ocr_partial" for i in queue.values()):
+                      break
+                  before = [i.get("ocr_attempt_at") for i in queue.values()]
+                  process_review_queue(store.state,store.durable_checkpoint)
+                  if before == [i.get("ocr_attempt_at") for i in queue.values()]:
+                      break
               print("GOVERNMENT_OCR errors", [i.get("ocr_error") for i in store.state.get("government_review_queue",{}).values() if i.get("ocr_error")])
           finally:
               if not store.failed:
