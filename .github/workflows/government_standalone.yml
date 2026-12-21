@@ -129,9 +129,7 @@ jobs:
       - name: Check direct government sources without paid requests
         env:
           GOV_ACTION: direct
-          GOV_LIVE: ${{ github.event_name == 'schedule' && vars.GOVERNMENT_ALERTS_PAUSED != 'true' }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          INDEPENDENT_DISTRIBUTION_ENABLED: ${{ vars.INDEPENDENT_DISTRIBUTION_ENABLED }}
           GOVERNMENT_STATE_KEY: ${{ secrets.GOVERNMENT_STATE_KEY }}
           FB_AUTH: ${{ vars.GOVERNMENT_APIFY_AUTHORIZED || 'true' }}
         run: |
