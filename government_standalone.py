@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from government_agent import fetch_government_news, registry, flag
+from government_tags import classify, filtered
 from government_ocr import process_review_queue, review_decision
 
 
@@ -160,6 +161,8 @@ def main():
     key = os.environ["GOVERNMENT_STATE_KEY"]
     store = isolated_storage().GitJsonState(key, bootstrap=action in ("collect","direct"))
     try:
+        classify(store.state)
+        selected = os.getenv("GOV_REGION", "all")
         if action == "collect":
             collect(store)
         elif action == "direct":
@@ -179,14 +182,14 @@ def main():
                 raise RuntimeError("Incomplete government checks: "+",".join(errors))
         elif action == "overlap":
             from government_review_admin import list_private
-            list_private({"government_review_queue":store.state.get("government_overlap",{})})
+            list_private(filtered({"government_review_queue":store.state.get("government_overlap",{})}, selected))
         elif action == "list":
             from government_review_admin import list_private
-            list_private(store.state)
+            list_private(filtered(store.state, selected))
         elif action == "inbox":
             from government_review_admin import list_private
             items = store.state["pending_items"]
-            list_private({"government_review_queue": {row["id"]:row for row in items}})
+            list_private(filtered({"government_review_queue": {row["id"]:row for row in items}}, selected))
         elif action == "acknowledge":
             item_id = os.environ["GOV_REVIEW_ID"]
             items = store.state["pending_items"]
@@ -200,6 +203,7 @@ def main():
             raise ValueError("Unknown action")
     finally:
         if not store.failed:
+            print("GOV_TAGS", classify(store.state))
             store.release()
         store.close()
 

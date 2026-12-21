@@ -1,8 +1,8 @@
 name: Government Facebook intake
 on:
   push:
-    branches: [main, fix/gov-delivery]
-    paths: [government_public.py, government_delivery.py, test_government_delivery.py, government_standalone.py, .github/workflows/government_standalone.yml]
+    branches: [main, feat/government-tags]
+    paths: [government_tags.py, government_public.py, government_delivery.py, test_government_delivery.py, government_standalone.py, .github/workflows/government_standalone.yml]
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
@@ -11,6 +11,11 @@ on:
         type: choice
         options: [test, direct, collect, list, inbox, overlap, approve, reject, acknowledge]
         default: test
+      region:
+        description: "فلتەری حکومەت بۆ inbox، list و overlap"
+        type: choice
+        options: [all, KRG, Iraq]
+        default: all
       post_id:
         description: Government post ID for decisions or acknowledgment
         type: string
@@ -65,6 +70,7 @@ jobs:
           GOVERNMENT_APIFY_TOKEN: ${{ (github.event_name != 'workflow_dispatch' || inputs.operation == 'collect') && secrets.GOVERNMENT_APIFY_TOKEN || '' }}
           GOVERNMENT_AGENT_ENABLED: ${{ vars.GOVERNMENT_STANDALONE_ENABLED }}
           GOVERNMENT_APIFY_AUTHORIZED: ${{ vars.GOVERNMENT_APIFY_AUTHORIZED || 'true' }}
+          GOV_REGION: ${{ inputs.region || 'all' }}
           GOV_REVIEW_ID: ${{ inputs.post_id }}
           GOV_REVIEW_TEXT: ${{ inputs.verified_text }}
           TELEGRAM_BOT_TOKEN: ${{ (inputs.operation == 'list' || inputs.operation == 'inbox' || inputs.operation == 'overlap') && secrets.TELEGRAM_BOT_TOKEN || '' }}
