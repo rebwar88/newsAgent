@@ -1,0 +1,70 @@
+name: Government Facebook intake
+on:
+  push:
+    branches: [main, fix/government-only-intake]
+    paths: [government_standalone.py, .github/workflows/government_standalone.yml]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [test, collect, list, inbox, approve, reject, acknowledge]
+        default: test
+      post_id:
+        description: Government post ID for decisions or acknowledgment
+        type: string
+      verified_text:
+        description: Corrected public text only for approval
+        type: string
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event_name == 'push' || inputs.operation == 'test'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements-json.txt requests
+      - run: python government_standalone.py
+  government:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'push' &&
+      inputs.operation != 'test' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.operation != 'collect') ||
+       (vars.GOVERNMENT_STANDALONE_ENABLED == 'true' &&
+        vars.GOVERNMENT_APIFY_AUTHORIZED == 'true' &&
+        vars.GOVERNMENT_AGENT_ENABLED != 'true'))
+    concurrency:
+      group: government-only-intake
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements-json.txt requests
+      - if: github.event_name == 'schedule' || inputs.operation == 'collect'
+        run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-script-arab tesseract-ocr-eng
+      - name: Government operation
+        env:
+          GOV_ACTION: ${{ inputs.operation || 'collect' }}
+          GOVERNMENT_STATE_KEY: ${{ secrets.GOVERNMENT_STATE_KEY }}
+          GOVERNMENT_APIFY_TOKEN: ${{ (github.event_name == 'schedule' || inputs.operation == 'collect') && secrets.GOVERNMENT_APIFY_TOKEN || '' }}
+          GOVERNMENT_AGENT_ENABLED: ${{ vars.GOVERNMENT_STANDALONE_ENABLED }}
+          GOVERNMENT_APIFY_AUTHORIZED: ${{ vars.GOVERNMENT_APIFY_AUTHORIZED }}
+          GOV_REVIEW_ID: ${{ inputs.post_id }}
+          GOV_REVIEW_TEXT: ${{ inputs.verified_text }}
+          TELEGRAM_BOT_TOKEN: ${{ (inputs.operation == 'list' || inputs.operation == 'inbox') && secrets.TELEGRAM_BOT_TOKEN || '' }}
+          TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python government_standalone.py
