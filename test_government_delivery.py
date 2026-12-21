@@ -43,3 +43,25 @@ class Delivery(unittest.TestCase):
     def test_source(self):
         self.row["link"]="https://t.me/example/1"
         self.assertEqual(self.run_alert(set(),[]),3)
+
+    def test_hashtags(self):
+        body = gd.alert(self.row, datetime.now(timezone.utc))
+        self.assertTrue(body.startswith("#ڕاگەیەندراوی_حکومی #حکومەتی_عێراق\n"))
+        self.assertIn(self.row["link"], body)
+        self.run_alert(set(),[{"message_id":11,"chat":{"id":123}}])
+        self.assertEqual(self.store.state["government_receipts"][self.row["id"]]["government_region"],"Iraq")
+
+    def test_backfill(self):
+        from government_tags import classify, filtered
+        krg = dict(government_official=True,source_page="https://www.facebook.com/MOF.KRG",topics=["official-finance"])
+        other = dict(government_official=False)
+        state = {"pending_items":[other], "government_review_queue":{"a":krg,"b":self.row},
+                 "government_overlap":{"c":dict(government_official=True,link="https://gov.krd/mofe/activities/")}}
+        for _ in range(2):
+            self.assertEqual(classify(state),{"KRG":2,"Iraq":1,"other":0})
+        self.assertEqual(krg["topics"],["official-finance","official-government"])
+        self.assertEqual(krg["tags"],["ڕاگەیەندراوی_حکومی","حکومەتی_هەرێم"])
+        self.assertNotIn("tags",other)
+        self.assertEqual(list(filtered(state,"Iraq")["government_review_queue"]),["b"])
+        self.assertEqual(list(filtered(state,"KRG")["government_review_queue"]),["a"])
+        self.assertEqual(len(filtered(state,"all")["government_review_queue"]),2)
