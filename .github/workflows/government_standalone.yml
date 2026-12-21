@@ -1,15 +1,15 @@
 name: Government Facebook intake
 on:
   push:
-    branches: [main, fix/government-only-intake]
-    paths: [government_standalone.py, .github/workflows/government_standalone.yml]
+    branches: [main, fix/gov-delivery]
+    paths: [government_delivery.py, test_government_delivery.py, government_standalone.py, .github/workflows/government_standalone.yml]
   schedule:
-    - cron: '17 * * * *'
+    - cron: '27 * * * *'
   workflow_dispatch:
     inputs:
       operation:
         type: choice
-        options: [test, direct, collect, list, inbox, approve, reject, acknowledge]
+        options: [test, direct, collect, list, inbox, overlap, approve, reject, acknowledge]
         default: test
       post_id:
         description: Government post ID for decisions or acknowledgment
@@ -32,6 +32,7 @@ jobs:
           python-version: '3.10'
       - run: pip install -r requirements-json.txt requests
       - run: python government_standalone.py
+      - run: python -m unittest test_government_delivery -v
   government:
     if: >-
       github.ref == 'refs/heads/main' && github.event_name != 'push' &&
@@ -64,7 +65,7 @@ jobs:
           GOVERNMENT_APIFY_AUTHORIZED: ${{ vars.GOVERNMENT_APIFY_AUTHORIZED }}
           GOV_REVIEW_ID: ${{ inputs.post_id }}
           GOV_REVIEW_TEXT: ${{ inputs.verified_text }}
-          TELEGRAM_BOT_TOKEN: ${{ (inputs.operation == 'list' || inputs.operation == 'inbox') && secrets.TELEGRAM_BOT_TOKEN || '' }}
+          TELEGRAM_BOT_TOKEN: ${{ (inputs.operation == 'list' || inputs.operation == 'inbox' || inputs.operation == 'overlap') && secrets.TELEGRAM_BOT_TOKEN || '' }}
           TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python government_standalone.py
@@ -88,6 +89,9 @@ jobs:
       - name: Check direct government sources without paid requests
         env:
           GOV_ACTION: direct
+          GOV_LIVE: ${{ github.event_name == 'schedule' && vars.GOVERNMENT_ALERTS_PAUSED != 'true' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GOVERNMENT_STATE_KEY: ${{ secrets.GOVERNMENT_STATE_KEY }}
           FB_AUTH: ${{ vars.GOVERNMENT_APIFY_AUTHORIZED }}
         run: |
