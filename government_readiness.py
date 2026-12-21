@@ -36,7 +36,14 @@ def main():
         result["legacy_pending"]=len(state.get("pending_items",[]))
     except Exception:
         pass
-    if result["authorized"] and result["separate_token"]:
+    if result["separate_token"]:
+        # Read-only authentication must work before enabling paid collection.
+        try:
+            identity = requests.get("https://api.apify.com/v2/users/me",
+                headers={"Authorization":"Bearer "+token},timeout=12,allow_redirects=False)
+            result["government_auth"]="http_"+str(identity.status_code)
+        except requests.RequestException:
+            result["government_auth"]="transport_error"
         try:
             # Metadata access cannot prove paid-run eligibility; never start Actor.
             r=requests.get("https://api.apify.com/v2/acts/topapi~facebook-page-posts-scraper",
