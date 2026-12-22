@@ -49,6 +49,27 @@ jobs:
           path: |
             health_validation.json
             health_sources.json
+  pilot:
+    needs: [test, validate]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/health-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.10'}
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: health-validation
+      - env:
+          HEALTH_GEMINI_API_KEY: ${{ secrets.HEALTH_GEMINI_API_KEY || secrets.GEMINI_API_KEY }}
+        run: python health_pilot.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: health-pilot
+          path: health_pilot_report.json
   agent:
     if: >-
       github.ref == 'refs/heads/main' && vars.HEALTH_AGENT_ENABLED == 'true' &&
