@@ -1263,6 +1263,10 @@ def send_news_to_dashboard(item, prepared_text):
         print("WordPress news sync skipped: title/body missing.")
         return False
 
+    if sorani_quality.delivery_issue(title, body, item.get("prepared_method")):
+        print("WordPress translation held")
+        return False
+
     # Keep the Telegram album and video with the WordPress news item.
     media = dashboard_media_items(item, title)
     image_urls = item.get("images") if isinstance(item.get("images"), list) else []
@@ -1362,10 +1366,12 @@ def sync_pending_aggregator_news(state, new_items):
             queued_keys.add(key)
 
     # Keep retries bounded per run; remaining entries stay in the durable state file.
-    batch_limit = min(len(queue), 100)
+    eligible = [entry for entry in queue if not sorani_quality.delivery_issue(entry.get("title"), entry.get("content"), entry.get("prepared_method"))]
+    print("PNA_TRANSLATION_HELD", len(queue) - len(eligible))
+    batch_limit = min(len(eligible), 100)
     acknowledged = set()
     for offset in range(0, batch_limit, 25):
-        batch = queue[offset:offset + 25]
+        batch = eligible[offset:offset + 25]
         payload_items = []
         for item in batch:
             published = item.get("source_published_at")
@@ -1602,9 +1608,9 @@ def run_agent():
             title = title or body.splitlines()[0][:110]
             rewritten_text = {"title": title, "body": body}
             method = "source"
-            if len(re.findall(SORANI_LETTERS, title + body)) < 5:
+            if sorani_quality.delivery_issue(title, body):
                 method = "original_pending_translation"
-                if not TRANSLATE_SERVICE_FAILED and len(title) + len(body) <= 3600:
+                if TRANSLATE_FALLBACK_ENABLED and not TRANSLATE_SERVICE_FAILED:
                     parts = []
                     for chunk in _translation_chunks(body):
                         if time.monotonic() - started >= 200:
@@ -1676,6 +1682,12 @@ def run_agent():
                 print("Publication blocked by final Sorani quality gate; keeping item pending.")
                 continue
             rewritten_text = checked_text
+        issue = sorani_quality.delivery_issue(rewritten_text.get("title"), rewritten_text.get("body"), method)
+        if issue:
+            track_article(item, state, "translation_pending", issue)
+            print("TRANSLATION_HELD", item["id"], issue)
+            save_publication_state(state)
+            continue
         final_fp = editorial.fingerprint(story_text(rewritten_text), "final")
         dup = editorial.find_duplicate(final_fp, state, "final")
         if dup:
@@ -1793,6 +1805,8 @@ def run_agent():
 
 def independent_telegram_sender(job, checkpoint):
     article = job["article"]
+    if sorani_quality.delivery_issue(job["prepared"].get("title"), job["prepared"].get("body"), article.get("prepared_method")):
+        return "manual_review", "translation_pending", 0
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         return "manual_review", "telegram_destination_not_configured", 0
     for key in ("telegram_last_status", "telegram_error_code", "telegram_retry_after", "telegram_block_reason"):

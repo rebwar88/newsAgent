@@ -89,3 +89,25 @@ def article_issue(title, body, source_text=""):
         if SequenceMatcher(None, original, finished, autojunk=True).ratio() > 0.84:
             return "translation too similar to foreign-language source"
     return None
+
+
+def delivery_issue(title, body, method=None):
+    """Language-only gate, not AI rewriting or editorial quality scoring."""
+    if method == "original_pending_translation":
+        return "translation pending"
+    for label, value in (("headline", title), ("body", body)):
+        value = re.sub(r"https?://\\S+|www\\.\\S+", "", str(value or "")).strip()
+        if not value or not SORANI_CHARS.search(value):
+            return label + ": Sorani not established"
+        if _persian_residue(value, headline=(label == "headline")):
+            return label + ": foreign grammar"
+        script = len(ARABIC_SCRIPT.findall(value))
+        latin = len(re.findall(r"[A-Za-z]", value))
+        if latin > script * 0.18 and len(LATIN_WORDS.findall(value)) >= 3:
+            return label + ": untranslated Latin text"
+        for paragraph in value.splitlines():
+            if len(_words(paragraph)) >= 5 and not SORANI_CHARS.search(paragraph):
+                return label + ": untranslated paragraph"
+            if _persian_residue(paragraph):
+                return label + ": foreign paragraph"
+    return None

@@ -80,6 +80,9 @@ def wordpress_payload(job):
 
 
 def send_json(dest, job, endpoint, token, local_http=False):
+    from sorani_quality import delivery_issue
+    if delivery_issue(job["prepared"].get("title"), job["prepared"].get("body"), job["article"].get("prepared_method")):
+        return "manual_review", "translation_pending", 0
     if not token or not endpoint_allowed(endpoint, local_http):
         return "manual_review", "missing_or_invalid_destination_config", 0
     # Fail before sending rather than silently truncate a prepared report.
