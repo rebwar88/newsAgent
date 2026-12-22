@@ -9,7 +9,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [test, validate, run, list, approve, reject, publish, status]
+        options: [test, validate, run, list, approve, reject, status]
         default: test
       item_id:
         type: string
@@ -90,7 +90,6 @@ jobs:
       - env:
           OPERATION: ${{ inputs.operation || 'run' }}
           HEALTH_AGENT_ENABLED: ${{ vars.HEALTH_AGENT_ENABLED }}
-          HEALTH_PNA_PUBLISH_ENABLED: ${{ vars.HEALTH_PNA_PUBLISH_ENABLED }}
           HEALTH_STATE_KEY: ${{ secrets.HEALTH_STATE_KEY }}
           HEALTH_GEMINI_API_KEY: ${{ secrets.HEALTH_GEMINI_API_KEY }}
           HEALTH_REVIEW_ID: ${{ inputs.item_id }}
@@ -99,6 +98,4 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ inputs.operation == 'list' && secrets.TELEGRAM_BOT_TOKEN || '' }}
           TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          PAYAM_AGGREGATOR_INGEST_URL: ${{ inputs.operation == 'publish' && secrets.PAYAM_AGGREGATOR_INGEST_URL || '' }}
-          PAYAM_AGGREGATOR_INGEST_TOKEN: ${{ inputs.operation == 'publish' && secrets.PAYAM_AGGREGATOR_INGEST_TOKEN || '' }}
         run: python health_agent.py "$OPERATION"

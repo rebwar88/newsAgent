@@ -163,11 +163,7 @@ def main(argv=None):
         elif args.action == "reject":
             health_review.reject(store.state, args.id, args.reviewer, now)
         elif args.action == "publish":
-            counts = health_review.publish(
-                store, Fetcher(), os.getenv("PAYAM_AGGREGATOR_INGEST_URL", ""),
-                os.getenv("PAYAM_AGGREGATOR_INGEST_TOKEN", ""), now,
-                enabled=flag("HEALTH_PNA_PUBLISH_ENABLED") and not args.local)
-            print("HEALTH_PUBLISH", json.dumps(counts))
+            raise RuntimeError("Direct PNA delivery disabled; use NewsAgent health bridge")
         print("HEALTH_STATUS", json.dumps(summary(store.state)))
         store.release()
     finally:
