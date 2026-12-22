@@ -13,6 +13,7 @@ import feedparser
 from bs4 import BeautifulSoup
 import editorial
 import government_bridge
+import health_bridge
 from government_tags import tag as tag_government
 import sorani_quality
 import distribution_engine as distribution
@@ -1470,6 +1471,8 @@ def run_agent():
             retry_pending_dashboard_news(state)
     # Free direct sources run first; they do not need an Apify account.
     new_items = government_bridge.receive(seen_ids, state.get("pending_items", []))
+    if PRIVATE_STORE is not None and INDEPENDENT_DISTRIBUTION:
+        new_items.extend(health_bridge.receive(seen_ids, state.get('pending_items', [])))
     new_items.extend(fetch_krg_finance(seen_ids))
     new_items.extend(mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
     new_items.extend(fetch_direct_government(seen_ids, state, fetch_telegram_public_channel))
@@ -1509,6 +1512,9 @@ def run_agent():
             accepted.append(candidate)
         elif candidate.get("government_official") is True and candidate.get("collector") in ("government","government_direct"):
             candidate["topics"] = sorted(set(candidate["topics"]) | {"official-government"})
+            accepted.append(candidate)
+        elif candidate.get("health_inbox"):
+            candidate["topics"] = ["health"]
             accepted.append(candidate)
         elif assessment["regional_match"]:
             accepted.append(candidate)
