@@ -1,0 +1,83 @@
+name: Health Intelligence
+on:
+  push:
+    branches: [feature/health-agent]
+    paths: ['health_*', test_health_agent.py, .github/workflows/health_intelligence.yml]
+  schedule:
+    - cron: '43 * * * *'
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [test, validate, run, list, approve, reject, publish, status]
+        default: test
+      item_id:
+        type: string
+      reviewer:
+        type: string
+      ack_flags:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event_name == 'push' || inputs.operation == 'test'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.10'}
+      - run: pip install -r requirements.txt -r requirements-json.txt
+      - run: python -m unittest test_health_agent -v
+  validate:
+    # No secrets: fetches public sources and reports which ones work.
+    if: github.event_name == 'push' || inputs.operation == 'validate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.10'}
+      - run: pip install -r requirements.txt
+      - run: python health_validate.py --apply
+      - uses: actions/upload-artifact@v4
+        with:
+          name: health-validation
+          path: |
+            health_validation.json
+            health_sources.json
+  agent:
+    if: >-
+      github.ref == 'refs/heads/main' && vars.HEALTH_AGENT_ENABLED == 'true' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && inputs.operation != 'test' && inputs.operation != 'validate'))
+    concurrency:
+      group: health-intelligence
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.10'}
+      - run: pip install -r requirements.txt -r requirements-json.txt
+      - env:
+          OPERATION: ${{ inputs.operation || 'run' }}
+          HEALTH_AGENT_ENABLED: ${{ vars.HEALTH_AGENT_ENABLED }}
+          HEALTH_PNA_PUBLISH_ENABLED: ${{ vars.HEALTH_PNA_PUBLISH_ENABLED }}
+          HEALTH_STATE_KEY: ${{ secrets.HEALTH_STATE_KEY }}
+          HEALTH_GEMINI_API_KEY: ${{ secrets.HEALTH_GEMINI_API_KEY }}
+          HEALTH_REVIEW_ID: ${{ inputs.item_id }}
+          HEALTH_REVIEWER: ${{ inputs.reviewer }}
+          HEALTH_ACK_FLAGS: ${{ inputs.ack_flags }}
+          TELEGRAM_BOT_TOKEN: ${{ inputs.operation == 'list' && secrets.TELEGRAM_BOT_TOKEN || '' }}
+          TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PAYAM_AGGREGATOR_INGEST_URL: ${{ inputs.operation == 'publish' && secrets.PAYAM_AGGREGATOR_INGEST_URL || '' }}
+          PAYAM_AGGREGATOR_INGEST_TOKEN: ${{ inputs.operation == 'publish' && secrets.PAYAM_AGGREGATOR_INGEST_TOKEN || '' }}
+        run: python health_agent.py "$OPERATION"

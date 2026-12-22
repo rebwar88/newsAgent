@@ -1,0 +1,283 @@
+"""Discovery adapters with ordered fallback. Every adapter returns plain candidate dicts."""
+import html
+import json
+import re
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from urllib.parse import urljoin, urlparse
+
+import feedparser
+from bs4 import BeautifulSoup
+
+from health_net import FetchError
+
+LIMIT = 15
+MAX_AGE_DAYS = 14
+EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
+EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/"
+
+
+def clean(value):
+    text = BeautifulSoup(html.unescape(str(value or "")), "html.parser").get_text(" ")
+    return " ".join(text.split())
+
+
+def parse_date(value):
+    value = str(value or "").strip()
+    for parse in (lambda v: datetime.fromisoformat(v.replace("Z", "+00:00")), parsedate_to_datetime):
+        try:
+            parsed = parse(value)
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        except (ValueError, TypeError, IndexError, OverflowError):
+            continue
+    return None
+
+
+def fresh(value, now=None):
+    parsed = parse_date(value)
+    return parsed is None or (now or datetime.now(timezone.utc)) - parsed <= timedelta(days=MAX_AGE_DAYS)
+
+
+def item(source, method, title, link, content="", published=None, level="summary", **extra):
+    title, link = clean(title), str(link or "").strip()
+    if len(title) < 12 or urlparse(link).scheme != "https" or not fresh(published):
+        return None
+    row = dict(title=title[:500], link=link, content=clean(content)[:60000],
+               content_level=level if content else "headline", source=source["url"],
+               source_name=source.get("name") or urlparse(source["url"]).hostname,
+               source_group=source["group"], source_published_at=published,
+               discovery_method=method, doi=None, pmid=None, pmcid=None,
+               preprint=False, retracted=False)
+    row.update(extra)
+    if re.match(r"(?i)^(retraction|retracted)\b", title):
+        row["retracted"] = True
+    return row
+
+
+def xml_root(body):
+    if b"<!ENTITY" in body:
+        raise FetchError("unsafe_xml")
+    try:
+        return ET.fromstring(body)
+    except ET.ParseError:
+        raise FetchError("invalid_xml") from None
+
+
+def decode_json(body):
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise FetchError("invalid_json") from None
+
+
+def parse_pubmed(body, source):
+    for article in xml_root(body).findall(".//PubmedArticle"):
+        def text(path):
+            node = article.find(path)
+            return "".join(node.itertext()).strip() if node is not None else ""
+        pmid = text("./MedlineCitation/PMID")
+        abstract = " ".join(
+            (n.get("Label") + ": " if n.get("Label") else "") + "".join(n.itertext())
+            for n in article.findall(".//Abstract/AbstractText"))
+        ids = {n.get("IdType"): (n.text or "") for n in article.findall("./PubmedData/ArticleIdList/ArticleId")}
+        kinds = [n.text or "" for n in article.findall(".//PublicationType")]
+        date = article.find('.//PubMedPubDate[@PubStatus="entrez"]')
+        published = None
+        if date is not None:
+            try:
+                published = datetime(int(date.findtext("Year")), int(date.findtext("Month")),
+                                     int(date.findtext("Day")), tzinfo=timezone.utc).isoformat()
+            except (TypeError, ValueError):
+                pass
+        row = item(source, "pubmed", text(".//ArticleTitle"), f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
+                   abstract, published, "abstract", pmid=pmid, doi=ids.get("doi"), pmcid=ids.get("pmc"),
+                   journal=text(".//Journal/Title"), publication_types=kinds,
+                   preprint="Preprint" in kinds, retracted="Retracted Publication" in kinds)
+        if row and pmid:
+            yield row
+
+
+def pubmed(source, fetch):
+    term = source.get("pubmed_query")
+    if not term:
+        return []
+    body, _ = fetch.get(EUTILS + "esearch.fcgi", {"db": "pubmed", "term": term, "retmode": "json",
+                        "sort": "date", "datetype": "edat", "reldate": 7, "retmax": LIMIT,
+                        "tool": "newsagent-health"}, api=True)
+    ids = decode_json(body).get("esearchresult", {}).get("idlist", [])
+    if not ids:
+        return []
+    body, _ = fetch.get(EUTILS + "efetch.fcgi", {"db": "pubmed", "id": ",".join(ids),
+                        "retmode": "xml", "tool": "newsagent-health"}, api=True)
+    return list(parse_pubmed(body, source))
+
+
+def europe_pmc(source, fetch):
+    if not source.get("epmc_query"):
+        return []
+    since = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    body, _ = fetch.get(EPMC + "search", {"query": f"({source['epmc_query']}) AND FIRST_PDATE:[{since} TO {today}]",
+                        "format": "json", "resultType": "core", "pageSize": LIMIT,
+                        "sort": "P_PDATE_D desc"}, api=True)
+    rows = []
+    for r in decode_json(body).get("resultList", {}).get("result", []):
+        if not r.get("id"):
+            continue
+        kinds = (r.get("pubTypeList") or {}).get("pubType", [])
+        kinds = [kinds] if isinstance(kinds, str) else kinds
+        row = item(source, "europe_pmc", r.get("title"),
+                   f"https://europepmc.org/article/{r.get('source', 'MED')}/{r['id']}",
+                   r.get("abstractText"), r.get("firstPublicationDate"), "abstract", doi=r.get("doi"),
+                   pmid=r.get("pmid"), pmcid=r.get("pmcid"), publication_types=kinds,
+                   open_access=r.get("isOpenAccess") == "Y", license=r.get("license"),
+                   preprint=r.get("source") == "PPR",
+                   retracted=any("retracted publication" in str(k).lower() for k in kinds))
+        if row:
+            rows.append(row)
+    return rows
+
+
+def preprint_api(source, fetch):
+    server = source.get("preprint_server")
+    if server not in ("medrxiv", "biorxiv"):
+        return []
+    body, _ = fetch.get(f"https://api.biorxiv.org/details/{server}/{LIMIT}/0", api=True)
+    rows = []
+    for r in decode_json(body).get("collection", [])[:LIMIT]:
+        doi = r.get("doi")
+        row = item(source, "preprint_api", r.get("title"), f"https://doi.org/{doi}" if doi else "",
+                   r.get("abstract"), r.get("date"), "abstract", doi=doi, preprint=True)
+        if row:
+            rows.append(row)
+    return rows
+
+
+def clinical_trials(source, fetch):
+    if not source.get("trials_query"):
+        return []
+    body, _ = fetch.get("https://clinicaltrials.gov/api/v2/studies", {
+        "query.term": source["trials_query"], "sort": "LastUpdatePostDate:desc", "pageSize": LIMIT}, api=True)
+    rows = []
+    for study in decode_json(body).get("studies", []):
+        section = study.get("protocolSection", {})
+        ident = section.get("identificationModule", {})
+        status = section.get("statusModule", {})
+        nct = ident.get("nctId")
+        row = item(source, "clinical_trials", ident.get("briefTitle"), f"https://clinicaltrials.gov/study/{nct}",
+                   "Registry record, not results. Status: " + str(status.get("overallStatus")) + ". "
+                   + str(section.get("descriptionModule", {}).get("briefSummary", "")),
+                   status.get("lastUpdatePostDateStruct", {}).get("date"),
+                   publication_type="clinical_trial")
+        if nct and row:
+            rows.append(row)
+    return rows
+
+
+def parse_feed(body, source):
+    rows = []
+    for entry in feedparser.parse(body).entries[:LIMIT]:
+        link = entry.get("link", "")
+        if link.startswith("http://"):
+            link = "https://" + link[7:]
+        row = item(source, "rss", entry.get("title"), link, entry.get("summary", ""),
+                   entry.get("published") or entry.get("updated"),
+                   doi=entry.get("prism_doi") or None)
+        if row:
+            rows.append(row)
+    return rows
+
+
+def feed_links(source, fetch):
+    if source.get("feed_urls"):
+        return source["feed_urls"]
+    body, final = fetch.get(source["url"])
+    soup = BeautifulSoup(body, "html.parser")
+    return [urljoin(final, n["href"]) for n in soup.select("link[rel~=alternate][href]")
+            if "rss" in n.get("type", "") or "atom" in n.get("type", "")][:2]
+
+
+def rss(source, fetch):
+    rows = []
+    for url in feed_links(source, fetch):
+        body, _ = fetch.get(url)
+        rows.extend(parse_feed(body, source))
+    return rows[:LIMIT]
+
+
+def sitemap(source, fetch):
+    """Only dated, recent entries: an undated sitemap cannot prove something is news."""
+    host = urlparse(source["url"]).hostname
+    urls = list(source.get("sitemap_urls") or [])
+    if not urls:
+        rules = fetch.robots_for(host)
+        urls = list((rules.site_maps() if rules else None) or [f"https://{host}/sitemap.xml"])
+    queue, rows = [(u, 0) for u in urls[:3]], []
+    prefix = urlparse(source["url"]).path.rstrip("/")
+    while queue and len(rows) < LIMIT:
+        url, depth = queue.pop(0)
+        body, _ = fetch.get(url)
+        root = xml_root(body)
+        nodes = [(n.findtext("{*}loc", "").strip(), n.findtext("{*}lastmod") or
+                  n.findtext(".//{*}publication_date"), n.findtext(".//{*}title")) for n in root]
+        if root.tag.endswith("sitemapindex"):
+            if depth == 0:
+                nodes.sort(key=lambda n: n[1] or "", reverse=True)
+                queue.extend((n[0], 1) for n in nodes[:2] if n[0])
+            continue
+        nodes.sort(key=lambda n: n[1] or "", reverse=True)
+        for loc, modified, title in nodes:
+            parsed = urlparse(loc)
+            if not modified or not fresh(modified) or parsed.hostname != host or not parsed.path.startswith(prefix):
+                continue
+            slug = parsed.path.rstrip("/").rsplit("/", 1)[-1].replace("-", " ")
+            row = item(source, "sitemap", title or slug, loc, "", modified)
+            if row:
+                rows.append(row)
+            if len(rows) >= LIMIT:
+                break
+    return rows
+
+
+def html_listing(source, fetch):
+    body, final = fetch.get(source["url"])
+    soup = BeautifulSoup(body, "html.parser")
+    rows, seen = [], set()
+    for anchor in soup.select("main a[href], article a[href], h2 a[href], h3 a[href]"):
+        link = urljoin(final, anchor["href"]).split("#")[0]
+        title = clean(anchor.get_text(" "))
+        parsed = urlparse(link)
+        # Article-like: same host, deep path, headline-length anchor.
+        if (parsed.hostname != urlparse(final).hostname or parsed.path.strip("/").count("/") < 1
+                or len(title.split()) < 5 or link in seen):
+            continue
+        seen.add(link)
+        row = item(source, "html", title, link)
+        if row:
+            rows.append(row)
+    return rows[:LIMIT]
+
+
+ADAPTERS = {"pubmed": pubmed, "europe_pmc": europe_pmc, "preprint_api": preprint_api,
+            "clinical_trials": clinical_trials, "rss": rss, "sitemap": sitemap, "html": html_listing}
+
+
+def discover(source, fetch):
+    """Return (rows, method, errors). The first method yielding rows wins."""
+    errors = []
+    for method in source.get("methods", []):
+        adapter = ADAPTERS.get(method)
+        if not adapter:
+            continue
+        try:
+            rows = adapter(source, fetch)
+        except FetchError as exc:
+            errors.append(f"{method}:{exc}")
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            errors.append(f"{method}:{type(exc).__name__}")
+        else:
+            if rows:
+                return rows, method, errors
+            errors.append(f"{method}:empty")
+    return [], None, errors
