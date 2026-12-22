@@ -2,6 +2,7 @@
 from urllib.parse import urlparse
 
 import requests
+from health_bridge import fields as health_metadata
 
 
 def endpoint_allowed(url, local_http=False):
@@ -47,6 +48,7 @@ def pna_payload(job):
     a, text = job["article"], job["prepared"]
     return {"items": [{
         **government_metadata(a),
+        **health_metadata(a),
         "id": str(a["id"]), "source_type": str(a.get("source_type") or "unknown")[:40],
         "source_name": str(a.get("source_name") or a.get("source") or "نەناسراو")[:190],
         "title": text["title"][:700], "content": text["body"][:200000],

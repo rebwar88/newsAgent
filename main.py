@@ -1387,6 +1387,7 @@ def sync_pending_aggregator_news(state, new_items):
                 audio_url = None
             payload_items.append({
                 **government_bridge.fields(item),
+                **health_bridge.fields(item),
                 "id": str(item.get("id", "")),
                 "source_type": str(item.get("source_type") or "unknown")[:40],
                 "source_name": str(item.get("source_name") or item.get("source") or "نەناسراو")[:190],

@@ -42,3 +42,18 @@ def receive(seen, pending):
     except Exception as exc:
         print("HEALTH_BRIDGE deferred:", type(exc).__name__)
         return []
+
+
+def fields(item):
+    """Stable classification for both legacy and independent PNA ingestion."""
+    if not (item.get("health_inbox") or item.get("source_type") == "health" or item.get("category") == "health"):
+        return {}
+    from health_editorial import CATEGORIES
+    kind = item.get("health_category", "health_news")
+    if kind not in CATEGORIES:
+        kind = "health_news"
+    tags = item.get("tags") or []
+    if not isinstance(tags, list):
+        tags = []
+    return {"category": "health", "health_category": kind,
+            "topics": ["health"], "tags": list(dict.fromkeys(["health", kind] + [t for t in tags if isinstance(t, str)]))}
