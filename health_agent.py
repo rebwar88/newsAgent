@@ -147,7 +147,9 @@ def main(argv=None):
         if args.action in ("run", "collect"):
             print("HEALTH_COLLECT new", collect(store, load_sources(args.config), Fetcher(),
                                                 deadline=start + RUN_SECONDS / 2))
-        if args.action in ("run", "translate"):
+        if args.action == "run" and os.getenv("HEALTH_BRIDGE_ENABLED", "true").lower() == "true":
+            print("HEALTH_TRANSLATE deferred to central NewsAgent")
+        elif args.action in ("run", "translate"):
             key = os.getenv("HEALTH_GEMINI_API_KEY", "")
             if key:
                 print("HEALTH_TRANSLATE drafted", draft(store, key, deadline=start + RUN_SECONDS))

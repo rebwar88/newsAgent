@@ -1740,6 +1740,9 @@ def run_agent():
             "prepared_method": method or "unknown",
         })
         sync_pending_aggregator_news(state, [aggregator_item])
+        if item.get("health_inbox") or item.get("government_inbox"):
+            queued_for_pna = any(entry.get("id") == item["id"] for entry in state.get("aggregator_sync_pending", []))
+            print("SPECIAL_INTAKE_PNA", item["id"], "queued" if queued_for_pna else "outbox_clear")
         dashboard_sync_result = None
         if not AGGREGATOR_SYNC_ONLY and method != "original_pending_translation" and not item.get("health_inbox"):
             try:

@@ -11,8 +11,11 @@ def candidates(snapshot, seen, pending):
             continue
         if not row.get("content") or not row.get("title"):
             continue
-        draft = row.get("draft") or {"title": row["title"], "body": row["content"]}
-        method = "translation" if row.get("draft") else "original_pending_translation"
+        from health_editorial import annotate
+        row = annotate(dict(row)) if not row.get("health_category") else row
+        usable_draft = row.get("draft") if not row.get("flags") else None
+        draft = usable_draft or {"title": row["title"], "body": row["content"]}
+        method = "translation" if usable_draft else "original_pending_translation"
         item = dict(id=ident, source=row.get("source") or row["source_name"], source_name=row.get("journal") or row["source_name"],
                          source_type="health", title=draft["title"], content=draft["body"],
                          link=row["link"], source_published_at=row.get("source_published_at"),
