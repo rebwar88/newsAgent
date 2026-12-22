@@ -3,8 +3,11 @@ on:
   push:
     branches: [main, feat/government-tags]
     paths: [government_tags.py, government_public.py, government_delivery.py, test_government_delivery.py, government_standalone.py, .github/workflows/government_standalone.yml]
-  schedule:
-    - cron: '17 * * * *'
+  workflow_call:
+    inputs:
+      operation:
+        type: string
+        default: 'collect'
   workflow_dispatch:
     inputs:
       operation:
@@ -81,7 +84,7 @@ jobs:
     needs: government
     if: >-
       always() && !cancelled() && github.ref == 'refs/heads/main' && vars.GOVERNMENT_STANDALONE_ENABLED == 'true' &&
-      (github.event_name == 'schedule' || github.event_name == 'push' || inputs.operation == 'direct')
+      (inputs.operation == 'collect' || github.event_name == 'schedule' || github.event_name == 'push' || inputs.operation == 'direct')
     concurrency:
       group: government-only-intake
       cancel-in-progress: false
