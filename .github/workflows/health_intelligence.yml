@@ -3,8 +3,11 @@ on:
   push:
     branches: [feature/health-agent]
     paths: ['health_*', test_health_agent.py, main.py, distribution_engine.py, .github/workflows/health_intelligence.yml, .github/workflows/news_bot.yml]
-  schedule:
-    - cron: '*/5 * * * *'
+  workflow_call:
+    inputs:
+      operation:
+        type: string
+        default: 'run'
   workflow_dispatch:
     inputs:
       operation:
@@ -74,7 +77,7 @@ jobs:
   agent:
     if: >-
       github.ref == 'refs/heads/main' && vars.HEALTH_AGENT_ENABLED == 'true' &&
-      (github.event_name == 'schedule' ||
+      (inputs.operation == 'run' || github.event_name == 'schedule' ||
        (github.event_name == 'workflow_dispatch' && inputs.operation != 'test' && inputs.operation != 'validate'))
     concurrency:
       group: health-intelligence
