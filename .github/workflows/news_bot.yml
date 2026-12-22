@@ -26,6 +26,14 @@ permissions:
   contents: write
 
 jobs:
+  health-intake:
+    if: github.event_name == 'workflow_dispatch' && vars.HEALTH_AGENT_ENABLED == 'true'
+    uses: ./.github/workflows/health_intelligence.yml
+    secrets: inherit
+  government-intake:
+    if: github.event_name == 'workflow_dispatch' && vars.GOVERNMENT_STANDALONE_ENABLED == 'true'
+    uses: ./.github/workflows/government_standalone.yml
+    secrets: inherit
   run-news-bot:
     runs-on: ubuntu-latest
     timeout-minutes: 10
