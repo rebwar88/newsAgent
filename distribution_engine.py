@@ -47,7 +47,7 @@ def enqueue(state, item, prepared, destinations, checkpoint, now=None, urgent=Fa
               "author", "source_published_at", "fetched_at", "link", "image",
               "image_url", "images", "video", "video_url", "audio", "audio_url",
               "audios", "prepared_method", "international_source", "government_official",
-              "government_region", "topics", "tags", "source_page", "category", "health_category", "health_inbox")
+              "government_region", "topics", "tags", "source_page", "category", "health_category", "health_inbox", "government_inbox", "agent_key")
     metadata = {key: deepcopy(item[key]) for key in fields if key in item}
     metadata["id"] = article_id
     metadata["progress"] = {"method": item.get("prepared_method", "unknown"),

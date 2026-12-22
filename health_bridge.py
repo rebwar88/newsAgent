@@ -17,7 +17,7 @@ def candidates(snapshot, seen, pending):
         draft = usable_draft or {"title": row["title"], "body": row["content"]}
         method = "translation" if usable_draft else "original_pending_translation"
         item = dict(id=ident, source=row.get("source") or row["source_name"], source_name=row.get("journal") or row["source_name"],
-                         source_type="health", title=draft["title"], content=draft["body"],
+                         source_type="health", agent_key="health", title=draft["title"], content=draft["body"],
                          link=row["link"], source_published_at=row.get("source_published_at"),
                          fetched_at=datetime.now(timezone.utc).isoformat(), category="health",
                          health_category=row.get("health_category", "health_news"),

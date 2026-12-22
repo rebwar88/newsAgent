@@ -44,11 +44,23 @@ def government_metadata(article):
     return {key:article[key] for key in ("government_official","government_region","topics","tags") if key in article}
 
 
+def agent_metadata(article):
+    """Explicit producer identity; legacy bridge markers only, never category."""
+    key = article.get("agent_key")
+    if not key:
+        if article.get("health_inbox") is True:
+            key = "health"
+        elif article.get("government_inbox") is True:
+            key = "government"
+    return {"agent_key": key} if isinstance(key, str) and key.strip() else {}
+
+
 def pna_payload(job):
     a, text = job["article"], job["prepared"]
     return {"items": [{
         **government_metadata(a),
         **health_metadata(a),
+        **agent_metadata(a),
         "id": str(a["id"]), "source_type": str(a.get("source_type") or "unknown")[:40],
         "source_name": str(a.get("source_name") or a.get("source") or "نەناسراو")[:190],
         "title": text["title"][:700], "content": text["body"][:200000],

@@ -55,7 +55,7 @@ def candidates(snapshot, seen, pending, now):
         row = {k:item[k] for k in ("source","source_name","source_type","source_published_at",
             "source_date_precision","source_page","title","content","link","image","images","video",
             "collector","government_official","finance_priority","topics","tags","editor_verified_ocr") if k in item}
-        row.update(id=canonical, government_inbox=True, fetched_at=now.isoformat())
+        row.update(id=canonical, agent_key="government", government_inbox=True, fetched_at=now.isoformat())
         tag(row)
         result.append(row)
         known.add(canonical)

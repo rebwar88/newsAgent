@@ -17,7 +17,7 @@ import health_bridge
 from government_tags import tag as tag_government
 import sorani_quality
 import distribution_engine as distribution
-from distribution_transports import send_json as send_distribution_json
+from distribution_transports import send_json as send_distribution_json, agent_metadata
 from international_sources import fetch_international_news
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
@@ -1394,6 +1394,7 @@ def sync_pending_aggregator_news(state, new_items):
             payload_items.append({
                 **government_bridge.fields(item),
                 **health_bridge.fields(item),
+                **agent_metadata(item),
                 "id": str(item.get("id", "")),
                 "source_type": str(item.get("source_type") or "unknown")[:40],
                 "source_name": str(item.get("source_name") or item.get("source") or "نەناسراو")[:190],
