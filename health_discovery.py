@@ -143,7 +143,9 @@ def preprint_api(source, fetch):
     server = source.get("preprint_server")
     if server not in ("medrxiv", "biorxiv"):
         return []
-    body, _ = fetch.get(f"https://api.biorxiv.org/details/{server}/{LIMIT}/0", api=True)
+    today = datetime.now(timezone.utc).date()
+    since = today - timedelta(days=7)
+    body, _ = fetch.get(f"https://api.biorxiv.org/details/{server}/{since}/{today}/0", api=True)
     rows = []
     for r in decode_json(body).get("collection", [])[:LIMIT]:
         doi = r.get("doi")
