@@ -35,6 +35,7 @@ def collect(store, sources, fetch, now=None, deadline=None, enrich_limit=40):
     now = now or datetime.now(timezone.utc)
     deadline = deadline or time.monotonic() + RUN_SECONDS / 2
     added = []
+    enrich_pending(store, fetch, min(deadline, time.monotonic() + 45), enrich_limit)
     for source in health_state.due_sources(store.state, sources, now):
         if time.monotonic() >= deadline:
             break

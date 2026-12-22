@@ -21,27 +21,36 @@ def candidates(snapshot, seen, pending, now):
     known = seen.union(row["id"] for row in pending if row.get("id"))
     receipts = snapshot.get("government_receipts", {})
     result = []
+    skipped = {}
+    def skip(reason):
+        skipped[reason] = skipped.get(reason, 0) + 1
     for item in snapshot.get("pending_items", []):
         uid = item.get("id")
         if (not uid or uid in receipts or uid in snapshot.get("government_review_queue", {})
                 or item.get("government_official") is not True or item.get("review_status")
                 or not (item.get("content") or "").strip()):
+            skip("not_ready_or_receipted")
             continue
         try:
             link = urlparse(item["link"])
             if link.scheme != "https" or link.netloc not in (
                     "www.facebook.com","facebook.com","m.facebook.com","gov.krd","t.me"):
+                skip("link_not_allowed")
                 continue
             published = datetime.fromisoformat(item["source_published_at"])
             if item.get("source_date_precision") == "day":
                 if not 0 <= (now.astimezone(timezone(timedelta(hours=3))).date()-published.date()).days <= 1:
+                    skip("date_outside_window")
                     continue
             elif not -timedelta(minutes=10) <= now-published <= timedelta(hours=48):
+                skip("date_outside_window")
                 continue
             canonical = legacy_id(item)
         except (KeyError, ValueError, TypeError):
+            skip("invalid_metadata")
             continue
         if canonical in known or uid in known:
+            skip("already_known")
             continue
         row = {k:item[k] for k in ("source","source_name","source_type","source_published_at",
             "source_date_precision","source_page","title","content","link","image","images","video",
@@ -50,6 +59,7 @@ def candidates(snapshot, seen, pending, now):
         tag(row)
         result.append(row)
         known.add(canonical)
+    print("GOV_BRIDGE skipped", json.dumps(skipped, sort_keys=True))
     return result
 
 

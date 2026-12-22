@@ -1545,7 +1545,7 @@ def run_agent():
         item = choose_pending(pending, state, attempted)
         if item is None:
             break
-        if not has_complete_international_evidence(item):
+        if not item.get("health_inbox") and not has_complete_international_evidence(item):
             # Purge previously queued RSS/Google headline-only entries, including
             # old prepared drafts. Do not mark as seen: a later full article may
             # still become available from an authorized publisher source.
@@ -1729,7 +1729,7 @@ def run_agent():
             track_article(item, state, "delivery_failed", "ناردن پشتڕاست نەکراوە؛ هەواڵەکە پارێزراوە")
             print("Telegram publication failed; keeping item for retry.")
             break
-        if AGGREGATOR_SYNC_ONLY:
+        if AGGREGATOR_SYNC_ONLY or method == "original_pending_translation" or item.get("health_inbox"):
             track_article(item, state, "aggregator_queued", "دەقی ئامادەکراو بۆ PayamNewsAggregator نێردرا")
         else:
             track_article(item, state, "published", "تێلیگرام بڵاوکردنەوەکەی پشتڕاست کردەوە")
@@ -1768,7 +1768,7 @@ def run_agent():
         editorial.remember(state, final_fp, "final", rewritten_text.get("title", "") if isinstance(rewritten_text, dict) else "")
         seen_ids.add(item["id"])
         pending.remove(item)
-        if not AGGREGATOR_SYNC_ONLY:
+        if not AGGREGATOR_SYNC_ONLY and method != "original_pending_translation" and not item.get("health_inbox"):
             stamp = datetime.now(timezone.utc).isoformat()
             state["last_published_at"] = stamp
             state["last_normal_at"] = stamp

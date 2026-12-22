@@ -70,7 +70,7 @@ def prune(state):
     if len(items) > MAX_ITEMS or total > MAX_STATE_BYTES:
         # Never drop approved or in-flight editorial work.
         removable = sorted((i for i, r in items.items()
-                            if r.get("review_status") not in ("approved", "sending", "uncertain")),
+                            if r.get("review_status") in ("published", "rejected", "blocked_retracted")),
                            key=lambda i: items[i]["fetched_at"])
         for ident in removable:
             if len(items) <= MAX_ITEMS and total <= MAX_STATE_BYTES:

@@ -7,7 +7,7 @@ def candidates(snapshot, seen, pending):
     rows = []
     for row in snapshot.get("health_items", {}).values():
         ident = "health:" + row["id"]
-        if ident in known or row.get("review_status") not in ("pending", "approved") or row.get("retracted") or not row.get("enriched"):
+        if ident in known or row.get("review_status") not in ("pending", "approved") or row.get("retracted"):
             continue
         if not row.get("content") or not row.get("title"):
             continue
@@ -36,7 +36,9 @@ def receive(seen, pending):
         module.STATE_BRANCH, module.STATE_REF = BRANCH, "refs/heads/" + BRANCH
         store = module.GitJsonState(os.environ["HEALTH_STATE_KEY"], read_only=True)
         try:
-            return candidates(store.state, seen, pending)
+            rows = candidates(store.state, seen, pending)
+            print("HEALTH_BRIDGE inbox", len(store.state.get("health_items", {})), "new", len(rows))
+            return rows
         finally:
             store.close()
     except Exception as exc:
