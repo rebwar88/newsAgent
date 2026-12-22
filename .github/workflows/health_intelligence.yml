@@ -2,7 +2,7 @@ name: Health Intelligence
 on:
   push:
     branches: [feature/health-agent]
-    paths: ['health_*', test_health_agent.py, .github/workflows/health_intelligence.yml]
+    paths: ['health_*', test_health_agent.py, main.py, distribution_engine.py, .github/workflows/health_intelligence.yml, .github/workflows/news_bot.yml]
   schedule:
     - cron: '43 * * * *'
   workflow_dispatch:
@@ -30,6 +30,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.10'}
       - run: pip install -r requirements.txt -r requirements-json.txt
+      - run: python -m compileall -q health_bridge.py health_agent.py health_translate.py main.py distribution_engine.py
       - run: python -m unittest test_health_agent -v
   validate:
     # No secrets: fetches public sources and reports which ones work.
@@ -98,4 +99,12 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ inputs.operation == 'list' && secrets.TELEGRAM_BOT_TOKEN || '' }}
           TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python health_agent.py "$OPERATION"
+        run: |
+          if [ -z "$HEALTH_STATE_KEY" ]; then
+            echo "::error::HEALTH_STATE_KEY is required for encrypted health state"
+            exit 1
+          fi
+          if [ "$OPERATION" = run ]; then
+            python health_validate.py --apply
+          fi
+          python health_agent.py "$OPERATION"
