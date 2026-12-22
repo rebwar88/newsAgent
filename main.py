@@ -1103,7 +1103,7 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
 
 
 DRAIN_TARGET = timedelta(minutes=10)  # drain a busy newsroom queue promptly without flooding Telegram
-MAX_POSTS_PER_RUN = 10  # bounded by the existing 240-second runtime window
+MAX_POSTS_PER_RUN = 60  # bounded by runtime; Telegram transport limits still apply
 
 def adaptive_interval(pending_count):
     """Publish faster as backlog grows: 5m quiet, 3m small, down to 25s busy."""
@@ -1362,7 +1362,7 @@ def sync_pending_aggregator_news(state, new_items):
             queued_keys.add(key)
 
     # Keep retries bounded per run; remaining entries stay in the durable state file.
-    batch_limit = min(len(queue), 50)
+    batch_limit = min(len(queue), 100)
     acknowledged = set()
     for offset in range(0, batch_limit, 25):
         batch = queue[offset:offset + 25]
@@ -1538,7 +1538,7 @@ def run_agent():
     processed_count = 0
     gemini_attempted = False
     attempted = set()
-    prepare_limit = 25 if INDEPENDENT_DISTRIBUTION else MAX_POSTS_PER_RUN
+    prepare_limit = 60 if INDEPENDENT_DISTRIBUTION else MAX_POSTS_PER_RUN
     prepare_budget = 240
     while processed_count < prepare_limit and time.monotonic() - started < prepare_budget:
         item = choose_pending(pending, state, attempted)
@@ -1567,7 +1567,7 @@ def run_agent():
         resuming_long_story = isinstance(delivery, dict) and delivery.get("sent") in (1, 2)
         interval = (timedelta(0) if INDEPENDENT_DISTRIBUTION or AGGREGATOR_SYNC_ONLY or resuming_long_story
                     else min(adaptive_interval(len(pending)), timedelta(seconds=8)) if finance_priority(item)
-                    else adaptive_interval(len(pending)))
+                    else min(adaptive_interval(len(pending)), timedelta(seconds=3)))
         now = datetime.now(timezone.utc)
         last = state.get("last_published_at") or state.get("last_normal_at")
         if last and not INDEPENDENT_DISTRIBUTION:
@@ -1595,15 +1595,26 @@ def run_agent():
         if os.getenv("NEWS_TRANSLATION_ONLY", "true").lower() == "true":
             title = str(item.get("title") or "").strip()
             body = str(item.get("content") or "").strip()
+            if not body:
+                attempted.add(item['id'])
+                continue
             title = title or body.splitlines()[0][:110]
             rewritten_text = {"title": title, "body": body}
             method = "source"
             if len(re.findall(SORANI_LETTERS, title + body)) < 5:
                 method = "original_pending_translation"
                 if not TRANSLATE_SERVICE_FAILED and len(title) + len(body) <= 3600:
-                    parts = [translate_to_sorani(chunk) for chunk in _translation_chunks(body)]
+                    parts = []
+                    for chunk in _translation_chunks(body):
+                        if time.monotonic() - started >= 200:
+                            parts.append(None)
+                            break
+                        part = translate_to_sorani(chunk)
+                        parts.append(part)
+                        if not part:
+                            break
                     translated_title = translate_to_sorani(title) if all(parts) else None
-                    if translated_title and all(parts):
+                    if translated_title and parts and all(parts):
                         rewritten_text = {"title": translated_title, "body": "\n\n".join(parts)}
                         method = "translation"
         else:
