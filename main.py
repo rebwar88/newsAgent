@@ -1588,6 +1588,16 @@ def run_agent():
                 wait_seconds = max(0, (previous + interval - datetime.now(timezone.utc)).total_seconds())
 
         attempted.add(item["id"])
+        if item.get("health_inbox") and INDEPENDENT_DISTRIBUTION:
+            # PNA is an internal editorial destination, not public publication.
+            def commit_health():
+                seen_ids.add(item["id"])
+                pending.remove(item)
+                PRIVATE_STORE.checkpoint()
+            if not distribution.enqueue(state, item, item["prepared_text"], ("pna",), commit_health):
+                commit_health()
+            processed_count += 1
+            continue
         print(f"Processing item from {item['source']}...")
         now = datetime.now(timezone.utc)
         rewritten_text = item.get("prepared_text")

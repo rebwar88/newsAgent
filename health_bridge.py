@@ -8,19 +8,22 @@ def candidates(snapshot, seen, pending):
     rows = []
     for row in snapshot.get("health_items", {}).values():
         ident = "health:" + row["id"]
-        if ident in known or row.get("review_status") != "approved" or row.get("retracted"):
+        if ident in known or row.get("review_status") not in ("pending", "approved") or row.get("retracted") or not row.get("enriched"):
             continue
-        if not row.get("draft") or row.get("approved_hash") != content_hash(row):
+        if not row.get("content") or not row.get("title"):
             continue
-        draft = row["draft"]
-        rows.append(dict(id=ident, source=row["source"], source_name=row.get("journal") or row["source_name"],
+        if not row.get("draft") and not row.get("translation_error") and row.get("translation_attempts", 0) < 3:
+            continue
+        draft = row.get("draft") or {"title": row["title"], "body": row["content"]}
+        method = "translation" if row.get("draft") else "original_pending_translation"
+        rows.append(dict(id=ident, source=row.get("source") or row["source_name"], source_name=row.get("journal") or row["source_name"],
                          source_type="health", title=draft["title"], content=draft["body"],
                          link=row["link"], source_published_at=row.get("source_published_at"),
                          fetched_at=datetime.now(timezone.utc).isoformat(), category="health",
                          health_category=row.get("health_category", "health_news"),
                          tags=["health", row.get("health_category", "health_news")],
                          prepared_text={"title":draft["title"], "body":draft["body"]},
-                         prepared_method="translation", health_inbox=True))
+                         prepared_method=method, health_inbox=True))
         known.add(ident)
     return rows
 
