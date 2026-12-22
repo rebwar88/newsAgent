@@ -1471,7 +1471,7 @@ def run_agent():
             retry_pending_dashboard_news(state)
     # Free direct sources run first; they do not need an Apify account.
     new_items = government_bridge.receive(seen_ids, state.get("pending_items", []))
-    if PRIVATE_STORE is not None and INDEPENDENT_DISTRIBUTION:
+    if os.getenv("HEALTH_BRIDGE_ENABLED", "").lower() == "true":
         new_items.extend(health_bridge.receive(seen_ids, state.get('pending_items', [])))
     new_items.extend(fetch_krg_finance(seen_ids))
     new_items.extend(mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
@@ -1592,63 +1592,78 @@ def run_agent():
         now = datetime.now(timezone.utc)
         rewritten_text = item.get("prepared_text")
         method = item.get("prepared_method")
-        if not rewritten_text and not gemini_attempted and gemini_slot_available(state, now):
-            track_article(item, state, "waiting_gemini", "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini", "gemini")
-            gemini_attempted = True
-            state["last_gemini_at"] = now.isoformat()
-            save_publication_state(state)
-            try:
-                track_article(item, state, "processing_gemini", "داواکاری بۆ Gemini نێردراوە", "gemini")
-                rewritten_text = rewrite_with_gemini((item.get("title", "") + "\n" + item["content"]).strip())
-                if rewritten_text:
-                    method = "gemini"
-            except RuntimeError as exc:
-                if str(exc) != "GEMINI_QUOTA_EXCEEDED":
-                    raise
-                state["quota_blocked_until"] = (datetime.now(timezone.utc) + QUOTA_BACKOFF).isoformat()
+        if os.getenv("NEWS_TRANSLATION_ONLY", "true").lower() == "true":
+            title = str(item.get("title") or "").strip()
+            body = str(item.get("content") or "").strip()
+            title = title or body.splitlines()[0][:110]
+            rewritten_text = {"title": title, "body": body}
+            method = "source"
+            if len(re.findall(SORANI_LETTERS, title + body)) < 5:
+                method = "original_pending_translation"
+                if not TRANSLATE_SERVICE_FAILED and len(title) + len(body) <= 3600:
+                    parts = [translate_to_sorani(chunk) for chunk in _translation_chunks(body)]
+                    translated_title = translate_to_sorani(title) if all(parts) else None
+                    if translated_title and all(parts):
+                        rewritten_text = {"title": translated_title, "body": "\n\n".join(parts)}
+                        method = "translation"
+        else:
+            if not rewritten_text and not gemini_attempted and gemini_slot_available(state, now):
+                track_article(item, state, "waiting_gemini", "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini", "gemini")
+                gemini_attempted = True
+                state["last_gemini_at"] = now.isoformat()
                 save_publication_state(state)
-                print("Gemini quota exhausted; using safe non-AI fallback.")
-        if not rewritten_text:
-            track_article(item, state, "processing_openrouter", "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter", "openrouter")
-            rewritten_text = rewrite_with_openrouter((item.get("title", "") + "\n" + item["content"]).strip())
-            if rewritten_text:
-                method = "openrouter"
-        if not rewritten_text:
-            # Never post foreign-language source text unchanged.
-            track_article(item, state, "formatting_source", "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی", "source")
-            rewritten_text = format_without_ai(item)
-            if rewritten_text:
-                method = "source"
-            else:
-                track_article(item, state, "translating", "وەرگێڕانی جێگرەوە بەبێ AI", "translation")
-                blocked = state.get("translate_blocked_until")
-                if blocked and datetime.now(timezone.utc) < datetime.fromisoformat(blocked):
-                    rewritten_text = None
-                else:
-                    rewritten_text = translate_without_gemini(item)
-                    if TRANSLATE_SERVICE_FAILED:
-                        globals()["TRANSLATE_SERVICE_FAILED"] = False
-                        state["translate_blocked_until"] = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
-                        print("Translation service unreachable; pausing it for 30 minutes.")
+                try:
+                    track_article(item, state, "processing_gemini", "داواکاری بۆ Gemini نێردراوە", "gemini")
+                    rewritten_text = rewrite_with_gemini((item.get("title", "") + "\n" + item["content"]).strip())
+                    if rewritten_text:
+                        method = "gemini"
+                except RuntimeError as exc:
+                    if str(exc) != "GEMINI_QUOTA_EXCEEDED":
+                        raise
+                    state["quota_blocked_until"] = (datetime.now(timezone.utc) + QUOTA_BACKOFF).isoformat()
+                    save_publication_state(state)
+                    print("Gemini quota exhausted; using safe non-AI fallback.")
+            if not rewritten_text:
+                track_article(item, state, "processing_openrouter", "Gemini نەیتوانی دابڕێژێتەوە؛ هەوڵی OpenRouter", "openrouter")
+                rewritten_text = rewrite_with_openrouter((item.get("title", "") + "\n" + item["content"]).strip())
                 if rewritten_text:
-                    method = "translation"
-        if not rewritten_text:
-            track_article(item, state, "blocked_content", "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە")
-            print("No safe publishable text; keeping item pending.")
-            continue
-        # Recheck cached/prepared stories too: no code path may bypass Sorani QA.
-        checked_text = validate_ai_news(
-            rewritten_text,
-            source_text=(item.get("title", "") + "\n" + item["content"]).strip()
-        )
-        if not checked_text:
-            item.pop("prepared_text", None)
-            item.pop("prepared_method", None)
-            track_article(item, state, "blocked_content",
-                          "پشکنینی زمانی کۆتایی هەواڵەکەی ڕاگرت؛ هەوڵی دووبارە دەدرێت")
-            print("Publication blocked by final Sorani quality gate; keeping item pending.")
-            continue
-        rewritten_text = checked_text
+                    method = "openrouter"
+            if not rewritten_text:
+                # Never post foreign-language source text unchanged.
+                track_article(item, state, "formatting_source", "هەردوو AI شکستیان هێنا؛ پشکنینی کوردی", "source")
+                rewritten_text = format_without_ai(item)
+                if rewritten_text:
+                    method = "source"
+                else:
+                    track_article(item, state, "translating", "وەرگێڕانی جێگرەوە بەبێ AI", "translation")
+                    blocked = state.get("translate_blocked_until")
+                    if blocked and datetime.now(timezone.utc) < datetime.fromisoformat(blocked):
+                        rewritten_text = None
+                    else:
+                        rewritten_text = translate_without_gemini(item)
+                        if TRANSLATE_SERVICE_FAILED:
+                            globals()["TRANSLATE_SERVICE_FAILED"] = False
+                            state["translate_blocked_until"] = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+                            print("Translation service unreachable; pausing it for 30 minutes.")
+                    if rewritten_text:
+                        method = "translation"
+            if not rewritten_text:
+                track_article(item, state, "blocked_content", "دەقێکی گونجاو ئامادە نەبوو؛ لە ڕەنی داهاتوودا هەوڵ دەدرێتەوە")
+                print("No safe publishable text; keeping item pending.")
+                continue
+            # Recheck cached/prepared stories too: no code path may bypass Sorani QA.
+            checked_text = validate_ai_news(
+                rewritten_text,
+                source_text=(item.get("title", "") + "\n" + item["content"]).strip()
+            )
+            if not checked_text:
+                item.pop("prepared_text", None)
+                item.pop("prepared_method", None)
+                track_article(item, state, "blocked_content",
+                              "پشکنینی زمانی کۆتایی هەواڵەکەی ڕاگرت؛ هەوڵی دووبارە دەدرێت")
+                print("Publication blocked by final Sorani quality gate; keeping item pending.")
+                continue
+            rewritten_text = checked_text
         final_fp = editorial.fingerprint(story_text(rewritten_text), "final")
         dup = editorial.find_duplicate(final_fp, state, "final")
         if dup:
@@ -1663,7 +1678,7 @@ def run_agent():
         item["prepared_method"] = method or "unknown"
         track_article(item, state, "ready", "دەق ئامادەی ناردنە")
         if INDEPENDENT_DISTRIBUTION:
-            destinations = ("pna",) if AGGREGATOR_SYNC_ONLY else distribution.DESTINATIONS
+            destinations = ("pna",) if AGGREGATOR_SYNC_ONLY or method == "original_pending_translation" or item.get("health_inbox") else distribution.DESTINATIONS
             def commit_prepared():
                 # Stage the prepared job, seen ID and fingerprints together.
                 # The batch claim persists all of them before external delivery.
@@ -1688,7 +1703,7 @@ def run_agent():
             processed_count += 1
             print("Prepared article staged for independent destinations.")
             continue
-        if AGGREGATOR_SYNC_ONLY:
+        if AGGREGATOR_SYNC_ONLY or method == "original_pending_translation" or item.get("health_inbox"):
             track_article(item, state, "sending_to_aggregator", "ناردنی دەقی ئامادەکراو بۆ PayamNewsAggregator")
             success = True
         else:
@@ -1714,7 +1729,7 @@ def run_agent():
         })
         sync_pending_aggregator_news(state, [aggregator_item])
         dashboard_sync_result = None
-        if not AGGREGATOR_SYNC_ONLY:
+        if not AGGREGATOR_SYNC_ONLY and method != "original_pending_translation" and not item.get("health_inbox"):
             try:
                 dashboard_sync_result = send_news_to_dashboard(item, rewritten_text)
             except Exception as exc:
