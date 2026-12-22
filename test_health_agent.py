@@ -297,3 +297,17 @@ class RegistryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HealthBridgeTests(unittest.TestCase):
+    def test_raw_and_dedup(self):
+        from health_bridge import candidates
+        row = dict(id="one", title="Source title", content="Source body", source_name="Journal",
+                   link="https://example.org/article", enriched=True, review_status="pending")
+        snapshot = {"health_items": {"one": row}}
+        items = candidates(snapshot, set(), [])
+        self.assertEqual(items[0]["category"], "health")
+        self.assertNotIn("prepared_text", items[0])
+        self.assertEqual(candidates(snapshot, {"health:one"}, []), [])
+        row["retracted"] = True
+        self.assertEqual(candidates(snapshot, set(), []), [])

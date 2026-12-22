@@ -1,7 +1,6 @@
-"""Read approved health translations into the existing NewsAgent queue."""
+"""Read health material into the existing NewsAgent queue."""
 import os
 from datetime import datetime, timezone
-from health_review import content_hash
 
 def candidates(snapshot, seen, pending):
     known = set(seen) | {r.get("id") for r in pending}
@@ -12,18 +11,18 @@ def candidates(snapshot, seen, pending):
             continue
         if not row.get("content") or not row.get("title"):
             continue
-        if not row.get("draft") and not row.get("translation_error") and row.get("translation_attempts", 0) < 3:
-            continue
         draft = row.get("draft") or {"title": row["title"], "body": row["content"]}
         method = "translation" if row.get("draft") else "original_pending_translation"
-        rows.append(dict(id=ident, source=row.get("source") or row["source_name"], source_name=row.get("journal") or row["source_name"],
+        item = dict(id=ident, source=row.get("source") or row["source_name"], source_name=row.get("journal") or row["source_name"],
                          source_type="health", title=draft["title"], content=draft["body"],
                          link=row["link"], source_published_at=row.get("source_published_at"),
                          fetched_at=datetime.now(timezone.utc).isoformat(), category="health",
                          health_category=row.get("health_category", "health_news"),
                          tags=["health", row.get("health_category", "health_news")],
-                         prepared_text={"title":draft["title"], "body":draft["body"]},
-                         prepared_method=method, health_inbox=True))
+                         health_inbox=True, translation_status=method)
+        if row.get("draft") and not row.get("flags"):
+            item.update(prepared_text={"title":draft["title"], "body":draft["body"]}, prepared_method=method)
+        rows.append(item)
         known.add(ident)
     return rows
 

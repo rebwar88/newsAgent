@@ -1,4 +1,4 @@
-"""Health Intelligence Agent: collect, draft in Sorani, review, then (opt-in) send to PNA."""
+"""Health Intelligence Agent: collect, draft in Sorani, stage for NewsAgent."""
 import argparse
 import io
 import json
