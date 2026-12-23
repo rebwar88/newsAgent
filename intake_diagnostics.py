@@ -20,7 +20,7 @@ def record_collection(rows, collector, agent_key, collector_counts, source_count
         if not isinstance(item, dict):
             continue
         source_type = _label(item.get("source_type"))
-        source_name = _label(item.get("source_name") or item.get("source"))
+        source_name = _label(item.get("source_name") or "unknown")
         key = ":".join((_label(agent_key), source_type, source_name))
         _increment(source_counts, key)
     return len(rows)
