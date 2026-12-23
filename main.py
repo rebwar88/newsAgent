@@ -1178,9 +1178,22 @@ def source_key(item):
     return str(item.get("source") or publication_source(item))
 
 
-def choose_pending(items, state, attempted):
-    """Least recently served source first; breaking news first within that source."""
-    available = [item for item in items if item["id"] not in attempted]
+def choose_pending(items, state, attempted, now=None):
+    """Least recently served source first; honor per-item delivery retry backoff."""
+    now = now or datetime.now(timezone.utc)
+    available = []
+    for item in items:
+        if item["id"] in attempted:
+            continue
+        eligible_at = (item.get("progress") or {}).get("eligible_at")
+        if eligible_at:
+            try:
+                if datetime.fromisoformat(eligible_at) > now:
+                    continue
+            except (TypeError, ValueError):
+                # A malformed retry timestamp must not permanently poison the queue.
+                print("Invalid item retry timestamp; making item eligible for recovery.")
+        available.append(item)
     # Finish a confirmed Telegram part 1 before publishing a different story.
     unfinished = [item for item in available if isinstance(item.get("telegram_delivery"), dict)
                   and isinstance(item["telegram_delivery"].get("sent"), int) and item["telegram_delivery"].get("sent") > 0]
@@ -1210,6 +1223,23 @@ def choose_pending(items, state, attempted):
     selected = min(sources, key=lambda key: turns.get(key, 0))
     candidates = [item for item in available if source_key(item) == selected]
     return next((item for item in candidates if is_breaking(item)), candidates[0])
+
+
+def schedule_delivery_retry(item, state, now=None):
+    """Back off one failed destination without blocking unrelated queued stories."""
+    now = now or datetime.now(timezone.utc)
+    progress = item.setdefault("progress", {})
+    attempts = progress.get("delivery_attempts", 0)
+    if not isinstance(attempts, int) or isinstance(attempts, bool) or attempts < 0:
+        attempts = 0
+    attempts += 1
+    delays = (60, 120, 300, 600, 1800)
+    delay = delays[min(attempts - 1, len(delays) - 1)]
+    progress["delivery_attempts"] = attempts
+    progress["eligible_at"] = (now + timedelta(seconds=delay)).isoformat()
+    track_article(item, state, "delivery_retry",
+                  f"ناردنی تێلیگرام سەرکەوتوو نەبوو؛ دوای {delay} چرکە دووبارە هەوڵ دەدرێتەوە")
+    return delay
 
 
 def track_article(item, state, stage, reason="", method=None):
@@ -1749,9 +1779,11 @@ def run_agent():
                                        delivery_state=item,
                                        on_part_confirmed=lambda: save_publication_state(state))
         if not success:
-            track_article(item, state, "delivery_failed", "ناردن پشتڕاست نەکراوە؛ هەواڵەکە پارێزراوە")
-            print("Telegram publication failed; keeping item for retry.")
-            break
+            delay = schedule_delivery_retry(item, state)
+            print(f"Telegram publication failed; item retained for retry in {delay}s. Continuing with other queued stories.")
+            # This item remains durable and is excluded by choose_pending until
+            # its backoff expires. A transient failure cannot starve the queue.
+            continue
         if AGGREGATOR_SYNC_ONLY or method == "original_pending_translation" or item.get("health_inbox"):
             track_article(item, state, "aggregator_queued", "دەقی ئامادەکراو بۆ PayamNewsAggregator نێردرا")
         else:
