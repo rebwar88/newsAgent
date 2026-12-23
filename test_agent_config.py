@@ -83,6 +83,28 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual({d: t["status"] for d, t in job["targets"].items()},
                          {"pna": "queued", "telegram": "queued", "wordpress": "disabled"})
 
+    def test_post_whose_first_line_is_an_emoji_or_hashtag_is_not_held(self):
+        text = self.item()["content"]
+        for lead in ("🔴", "#عاجل", "‼️\n#Breaking"):
+            row = self.item(title="", content=lead + "\n" + text, source_type="telegram")
+            with patch.object(main, "translate_to_sorani", side_effect=lambda value: value):
+                job = self.run_agent([row], load([SPORTS])[0])
+            self.assertIn("one", job, lead)
+            self.assertTrue(job["one"]["prepared"]["title"].startswith("یانەکە لە یاری کۆتاییدا"), lead)
+
+    def test_headline_the_translator_leaves_unchanged_uses_the_translated_story(self):
+        row = self.item(title="واشنتن بوست", content="The club won the final match. " * 6)
+        translated = self.item()["content"].strip()
+        with patch.object(main, "translate_to_sorani",
+                          side_effect=lambda value: value if value == "واشنتن بوست" else translated):
+            job = self.run_agent([row], load([SPORTS])[0])
+        self.assertTrue(job["one"]["prepared"]["title"].startswith("یانەکە لە یاری کۆتاییدا"))
+
+    def test_untranslated_story_is_still_held(self):
+        row = self.item(title="", content="🔴\nThe club won the final match. " * 6)
+        with patch.object(main, "translate_to_sorani", side_effect=lambda value: value):
+            self.assertEqual(self.run_agent([row], load([SPORTS])[0]), {})
+
     def test_health_goes_only_to_pna(self):
         job = self.run_agent([self.item(health_inbox=True, agent_key="health", source_type="health")],
                              agent_config.load()[0])["one"]
