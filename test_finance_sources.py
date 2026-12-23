@@ -54,7 +54,7 @@ class FinanceTests(unittest.TestCase):
                 self.assertTrue(main.is_breaking(urgent))
                 self.assertEqual(main.choose_pending([plain,urgent,partial],{},set()),partial)
 
-    def test_finance_page_always_in_paid_batch(self):
+    def test_finance_page_has_its_own_paid_check(self):
         rows=[{"url":"https://www.facebook.com/mof.gov.iq","name":"Finance","priority":"finance"}]
         rows.extend({"url":"https://www.facebook.com/Official"+str(i),"name":"Official"+str(i)} for i in range(6))
         env={"GOVERNMENT_AGENT_ENABLED":"true","GOVERNMENT_APIFY_AUTHORIZED":"true",
@@ -65,11 +65,13 @@ class FinanceTests(unittest.TestCase):
              patch.object(gov.media,"APIFY_TOKEN","test-media"),patch.object(gov.media,"FACEBOOK_PAGE_URLS",[]),\
              patch.object(gov.requests,"post",return_value=response) as post:
             from datetime import timedelta
-            for i in range(3):
-                gov.fetch_government_news(set(),state,Mock(),NOW+timedelta(hours=i*3))
+            for i in range(4):
+                gov.fetch_government_news(set(),state,Mock(),NOW+timedelta(minutes=i*15))
             self.assertEqual(post.call_count,3)
             batches=[c.kwargs["json"]["startUrls"] for c in post.call_args_list]
-            self.assertTrue(all(len(x)==3 and rows[0]["url"] in x for x in batches))
+            # Finance first, then the rotation, then finance again while the rotation waits.
+            self.assertEqual([len(x) for x in batches],[1,6,1])
+            self.assertEqual(batches[0],[rows[0]["url"]])
             self.assertEqual(len({p for b in batches for p in b}),7)
             self.assertTrue(all(c.kwargs["params"]["maxTotalChargeUsd"]==.01 for c in post.call_args_list))
 
@@ -84,12 +86,16 @@ class FinanceTests(unittest.TestCase):
              patch.object(gov.media,"APIFY_TOKEN","test-media"),patch.object(gov.media,"FACEBOOK_PAGE_URLS",[]),\
              patch.object(gov.requests,"post",return_value=response) as post:
             from datetime import timedelta
-            # 4 fixed pages leave 6 slots a batch for the other 38, so 7 batches cover all.
-            for i in range(7):
-                gov.fetch_government_news(set(),state,Mock(),NOW+timedelta(hours=i*2))
+            for i in range(8*4):
+                gov.fetch_government_news(set(),state,Mock(),NOW+timedelta(minutes=i*15))
             batches=[c.kwargs["json"]["startUrls"] for c in post.call_args_list]
-            self.assertEqual(len(batches),7)
-            self.assertTrue(all(len(b)==10 and {"https://www.facebook.com/mof.gov.iq","https://www.facebook.com/MOF.KRG"}.issubset(b) for b in batches))
+            fixed=[b for b in batches if len(b)==4]
+            rotation=[b for b in batches if len(b)==10]
+            # In 8 hours: the fixed pages every 30 minutes and four rotations over the other 38.
+            self.assertEqual(len(fixed)+len(rotation),len(batches))
+            self.assertGreaterEqual(len(fixed),15)
+            self.assertGreaterEqual(len(rotation),4)
+            self.assertTrue(all({"https://www.facebook.com/mof.gov.iq","https://www.facebook.com/MOF.KRG"}.issubset(b) for b in fixed))
             self.assertEqual(len({p for b in batches for p in b}),42)
             self.assertTrue(all(c.kwargs["params"]["maxTotalChargeUsd"]==.01 for c in post.call_args_list))
             self.assertTrue(all(c.kwargs["params"]["maxItems"]==8 for c in post.call_args_list))

@@ -67,7 +67,7 @@ class GovernmentTests(unittest.TestCase):
             self.assertTrue(result[0]["government_official"])
             self.assertEqual(result[0]["source_type"],"facebook")
             self.assertEqual(result[0]["id"],"fb:official-1")
-            self.assertEqual(called,[1,1])
+            self.assertEqual(called,[1,.6])  # reserved, then five returned posts
             self.assertEqual(request.call_args.kwargs["headers"]["Authorization"],"Bearer fixture-government")
             self.assertEqual(request.call_args.kwargs["json"]["monitorStoreName"],gov.STORE_NAME)
             self.assertFalse(request.call_args.kwargs["json"]["monitorMode"])
@@ -87,6 +87,25 @@ class GovernmentTests(unittest.TestCase):
                 self.assertEqual(gov.fetch_government_news(set(),state,Mock(),NOW),[])
                 request.assert_not_called()
                 self.assertEqual(state["government_apify_health"]["status"],"budget_limit")
+
+    def test_error_keeps_the_full_reservation(self):
+        state={}
+        with patch.object(gov.requests,"post",side_effect=gov.requests.ConnectionError("lost")):
+            self.assertEqual(gov.fetch_government_news(set(),state,Mock(),NOW),[])
+        self.assertEqual(state["government_apify_budget"]["day_cents"],gov.MAX_CENTS)
+
+    def test_rotation_leaves_budget_for_the_fixed_pages(self):
+        rows=[{"url":"https://www.facebook.com/FixedPage","name":"Fixed","priority":"always"}]
+        spent=gov.DAILY_CENTS-gov.FAST_RESERVE_CENTS
+        state={"government_apify_budget":{"month":"2026-12","day":"2026-12-09","month_cents":spent,"day_cents":spent}}
+        response=Mock(status_code=200)
+        response.json.return_value=[]
+        with patch.object(gov,"load_builtin_sources",return_value=rows), patch.object(gov.requests,"post",return_value=response) as request:
+            for minutes in range(0,181,15):
+                gov.fetch_government_news(set(),state,Mock(),NOW+timedelta(minutes=minutes))
+        batches=[c.kwargs["json"]["startUrls"] for c in request.call_args_list]
+        self.assertEqual(len(batches),7)  # every 30 minutes on a 15 minute schedule
+        self.assertTrue(all(b==["https://www.facebook.com/FixedPage"] for b in batches))
 
     def test_checkpoint_failure_blocks_request(self):
         with patch.object(gov.requests,"post") as request:
@@ -114,24 +133,24 @@ class GovernmentTests(unittest.TestCase):
     def test_saturated_batch_recovered_with_durable_skip(self):
         state={}
         first=Mock(status_code=200)
-        first.json.return_value=[self.row(postId="p"+str(i)) for i in range(5)]
+        first.json.return_value=[self.row(postId="p"+str(i)) for i in range(8)]
         second=Mock(status_code=200)
-        second.json.return_value=[self.row(postId="p5")]
+        second.json.return_value=[self.row(postId="p8")]
         snapshots=[]
         def checkpoint():
             snapshots.append(json.loads(json.dumps(state)))
         with patch.object(gov.requests,"post",side_effect=[first,second]) as request:
-            self.assertEqual(len(gov.fetch_government_news(set(),state,checkpoint,NOW)),5)
+            self.assertEqual(len(gov.fetch_government_news(set(),state,checkpoint,NOW)),8)
             self.assertTrue(state["government_apify_health"]["saturated"])
-            self.assertEqual(len(snapshots[-1]["pending_items"]),5)
-            self.assertEqual(len(snapshots[-1]["government_page_state"]["page:testofficialagency"]["recent_ids"]),5)
+            self.assertEqual(len(snapshots[-1]["pending_items"]),8)
+            self.assertEqual(len(snapshots[-1]["government_page_state"]["page:testofficialagency"]["recent_ids"]),8)
             result=gov.fetch_government_news(set(),state,checkpoint,NOW+timedelta(minutes=100))
             self.assertEqual(len(result),1)
             self.assertEqual(request.call_args.kwargs["params"]["maxItems"],8)
-            self.assertEqual(set(request.call_args.kwargs["json"]["skipPostIds"]),{"p"+str(i) for i in range(5)})
+            self.assertEqual(set(request.call_args.kwargs["json"]["skipPostIds"]),{"p"+str(i) for i in range(8)})
             self.assertEqual(request.call_args.kwargs["json"]["startDate"],"48 hours")
-            self.assertEqual(len(state["pending_items"]),6)
-            self.assertEqual(state["government_apify_budget"]["month_cents"],2)
+            self.assertEqual(len(state["pending_items"]),9)
+            self.assertEqual(state["government_apify_budget"]["month_cents"],1.08)
 
     def test_image_and_unfamiliar_text_retained_without_publication(self):
         state={}
@@ -189,19 +208,21 @@ class BuiltinRegistryTests(unittest.TestCase):
         self.assertEqual(gov.safe_post(raw,"page:alifalihalzaidy",source,now)[0], "review")
         self.assertEqual(gov.safe_post(raw,"page:alifalihalzaidy",{**source,"always":True},now)[0], "news")
 
-    def test_prime_minister_pages_are_in_every_batch(self):
+    def test_fixed_pages_have_their_own_check_and_the_rest_rotate(self):
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":""}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
             sources = gov.registry()
         now, pages, cursor, seen = datetime.now(timezone.utc), {}, 0, set()
-        for turn in range(12):
+        fixed = gov.fixed_pages(sources)
+        self.assertEqual(set(fixed), {"page:alifalihalzaidy", "page:iraqipmo", "page:mof.gov.iq", "page:mof.krg"})
+        for turn in range(4):
             batch, cursor = gov.choose_batch(sources, pages, now + timedelta(minutes=120*turn), cursor)
             self.assertEqual(len(batch), 10)
             self.assertEqual(len(set(batch)), 10)
-            self.assertTrue({"page:alifalihalzaidy", "page:iraqipmo", "page:mof.gov.iq", "page:mof.krg"} <= set(batch))
+            self.assertFalse(set(batch) & set(fixed))
             for key in batch:
                 pages.setdefault(key, {})["last_attempt"] = (now + timedelta(minutes=120*turn)).isoformat()
             seen.update(batch)
-        self.assertEqual(seen, set(sources))
+        self.assertEqual(seen | set(fixed), set(sources))
 
     def test_no_manual_variable_required(self):
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":""}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):

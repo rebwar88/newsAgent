@@ -30,7 +30,10 @@ def collect(store):
     previous = store.state.get("government_last_apify_at")
     fetch_government_news(store.seen, store.state, store.durable_checkpoint)
     status = store.state.get("government_apify_health", {}).get("status")
-    if status != "ok":
+    if status == "budget_limit":
+        # Expected late on a busy day; public and Telegram checks go on and the ledger resets daily.
+        print("Government paid collection paused by its budget cap")
+    elif status != "ok":
         raise RuntimeError("Government collection not confirmed; see health status")
     if previous == store.state.get("government_last_apify_at"):
         print("Government cooldown active")
@@ -69,8 +72,10 @@ def self_test():
             store.release()
             store = storage.GitJsonState(key, root=root)
             collect(store)
-            assert post.call_count == 1
-            assert store.state["government_apify_budget"]["day_cents"] == 1
+            assert post.call_count == 2  # fixed pages, then the rotation
+            collect(store)
+            assert post.call_count == 2  # both cool down
+            assert store.state["government_apify_budget"]["day_cents"] == 0  # empty answers are free
             store.release()
         refs = subprocess.check_output(["git","-C",root,"for-each-ref","--format=%(refname)","refs/heads"])
         assert refs.decode().splitlines() == [storage.STATE_REF]
