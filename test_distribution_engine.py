@@ -354,6 +354,7 @@ class DistributionTests(unittest.TestCase):
                 patch.object(main, "fetch_rss_news", return_value=[item]), \
                 patch.object(main, "fetch_international_news", return_value=[]), \
                 patch.object(main, "fetch_kurdish_news", return_value=[]), \
+                patch.object(main, "collect_configured_agent", return_value=[]), \
                 patch.object(main, "fetch_facebook_via_apify", return_value=[]), \
                 patch.object(main, "gemini_slot_available", return_value=False), \
                 patch.object(main, "rewrite_with_openrouter", return_value=checked), \

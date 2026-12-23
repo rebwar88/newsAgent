@@ -27,7 +27,7 @@ SITES = (
     {"name": "Payam TV", "url": "https://peyam.net/Home", "host": "peyam.net",
      "pattern": r"^/Details/\d+/?$", "query": None},
     {"name": "Rudaw", "url": "https://www.rudaw.net/sorani/categories/kurdistan", "host": "rudaw.net",
-     "pattern": r"^/sorani/categories/[^/]+/\d+/?$", "query": None, "strict": True},
+     "pattern": r"^/sorani/categories/[^/]+/\d+(?:/[^/]+)?/?$", "query": None, "strict": True},
     {"name": "Kurdistan24", "url": "https://www.kurdistan24.net/ckb", "host": "kurdistan24.net",
      "pattern": r"^/ckb/(?:story|news)/\d+(?:/[^/]+)?/?$", "query": None, "strict": True},
     {"name": "NRT", "url": "https://nrttv.com/", "host": "nrttv.com",
@@ -185,11 +185,14 @@ def _meta(soup, *names):
 def _article_text(soup, strict=False, host=""):
     records = list(_article_records(soup))
     record = records[0] if records else {}
-    title_node = soup.select_one("h1") or soup.select_one("h2.news-title, h2.article-title, article h2")
+    # Some WordPress themes put the site name in the only h1.
+    title_node = soup.select_one(".single-post-title") or soup.select_one("h1") or soup.select_one("h2.news-title, h2.article-title, article h2")
     if not title_node and strict:
         title_node = soup.select_one("h2")
     title = str(record.get("headline") or _meta(soup, "og:title", "twitter:title")
-                or (title_node.get_text(" ", strip=True) if title_node else "")).strip()
+                or (title_node.get_text(" ", strip=True) if title_node else "")
+                # A page without any heading still names the story in <title>.
+                or (soup.title.get_text(" ", strip=True) if soup.title and not soup.select_one("h1, h2") else "")).strip()
     if len(title) < 12:
         return None
     structured = record.get("articleBody")
@@ -226,7 +229,7 @@ def _article_text(soup, strict=False, host=""):
                  ".news-detail", ".news-content", ".news-text", ".article-body", ".article-content",
                  ".detail-content", ".content-detail", ".post-content", ".body-content",
                  ".article__body", ".article-detail", ".story-body", ".story-content",
-                 ".news-detail-content", ".newsDetail", ".newsContent", ".post-body", "article")
+                 ".news-detail-content", ".newsDetail", ".newsContent", ".post-body", "article", ".text-justify")
     for selector in selectors:
         for root in soup.select(selector):
             parts = [p.get_text(" ", strip=True) for p in root.select("p")
@@ -338,16 +341,19 @@ def _published_at(soup, host=""):
             pass
     # Date text close to the first article heading, never infer a date from an old link.
     title = soup.select_one("h1") or soup.select_one("h2")
-    if title:
-        nearby = list(title.find_all_previous(["time", "h5", "span", "div", "p"], limit=12))
-        nearby += list(title.find_all_next(["time", "h5", "span", "div", "p"], limit=35))
+    # Without a heading, the story's date is the first small print on the page.
+    nearby = [] if title else soup.select("small")[:3]
+    if title or nearby:
+        if title:
+            nearby = list(title.find_all_previous(["time", "h5", "span", "div", "p"], limit=12))
+            nearby += list(title.find_all_next(["time", "h5", "span", "div", "p"], limit=35))
         for item in nearby:
             value = item.get_text(" ", strip=True)
             if len(value) > 80:
                 continue
             # Common publisher date formats: "Tue Dec 08 2026",
             # "8 December, 2026", "6 kanûn, 2026 15:34".
-            for fmt in ("%a %b %d %Y", "%d %B, %Y", "%d %B %Y"):
+            for fmt in ("%a %b %d %Y", "%d %B, %Y", "%d %B %Y", "%B %d, %Y"):
                 try:
                     stamp = datetime.strptime(value, fmt)
                     return stamp.replace(tzinfo=timezone(timedelta(hours=3)))

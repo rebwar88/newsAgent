@@ -5,9 +5,12 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
+from bs4 import BeautifulSoup
+
 import agent_config
 import distribution_engine as de
 import editorial
+import kurdish_sources
 import main
 
 SPORTS = {"key": "sports", "name": "وەرزشی", "relevance": "all", "priority": 1,
@@ -33,6 +36,38 @@ class ConfigTests(unittest.TestCase):
             expected = {"pna"} if key == "health" else set(de.DESTINATIONS)
             self.assertEqual(set(agents[key]["destinations"]), expected, key)
         self.assertEqual(len(agent_config.channels(agents["telegram"])), 15)
+
+    def test_shipped_economy_agent_covers_all_economy_news(self):
+        economy = agent_config.load()[0]["economy"]
+        self.assertEqual(economy["relevance"], "all")
+        self.assertEqual(agent_config.feeds(economy), ["https://www.shafaq.com/ar/اقتصـاد?rss=1"])
+        self.assertEqual({s["host"] for s in agent_config.websites(economy)},
+                         {"rudaw.net", "cbi.iq", "mop.gov.iq", "isc.gov.iq", "krso.gov.krd"})
+
+    def test_economy_article_links(self):
+        sites = {s["host"]: s for s in agent_config.websites(agent_config.load()[0]["economy"])}
+        for host, path, wanted in (("rudaw.net", "/sorani/categories/economic/1879665/some-title", True),
+                                   ("rudaw.net", "/sorani/categories/news/1879293/some-title", False),
+                                   ("cbi.iq", "/news/view/3435", True), ("cbi.iq", "/news/view/94", False),
+                                   ("mop.gov.iq", "/archives/41431", True), ("isc.gov.iq", "/news/3678", True)):
+            self.assertEqual(bool(kurdish_sources._article_url(path, sites[host])), wanted, path)
+
+    def test_official_page_layouts_give_title_date_and_text(self):
+        body = "<p>" + "دەقی هەواڵی ئابووری لێرەدا دەنووسرێت. " * 6 + "</p>"
+        pages = {
+            "date in words": "<h1>سەردێڕی هەواڵی ئابووری</h1><div class='date'>December 23, 2026</div>"
+                             "<div class='news-content'>" + body + "</div>",
+            "site name in h1": "<h1>ناوی فەرمیی وەزارەتەکە</h1><h3 class='single-post-title'>سەردێڕی هەواڵی ئابووری</h3>"
+                               "<div>23/12/2026</div><article>" + body + "</article>",
+            "no heading": "<title>سەردێڕی هەواڵی ئابووری</title><small>23 December 2026</small>"
+                          "<div class='text-justify'>" + body + "</div>",
+        }
+        for name, html in pages.items():
+            title, text = kurdish_sources._article_text(BeautifulSoup(html, "html.parser"))
+            self.assertEqual(title, "سەردێڕی هەواڵی ئابووری", name)
+            self.assertIn("دەقی هەواڵی ئابووری", text)
+            stamp = kurdish_sources._published_at(BeautifulSoup(html, "html.parser"))
+            self.assertEqual(stamp.date().isoformat(), "2026-12-23", name)
 
     def test_new_agent_needs_only_a_config_entry(self):
         agents, errors = load([SPORTS])
