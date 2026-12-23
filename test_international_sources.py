@@ -142,7 +142,10 @@ class InternationalNewsTests(unittest.TestCase):
             url="https://news.google.com/rss/articles/TEST",
             title="Iran attacks - CNN",
             source={"href": "https://cnn.com", "title": "CNN"})
-        self.assertIsNone(intl._item(entry, spec, self.now))
+        candidate = intl._item(entry, spec, self.now)
+        self.assertIsNotNone(candidate)  # Discovery-only; full article evidence is still required.
+        self.assertEqual(candidate["content"], candidate["title"])
+        self.assertNotIn("international_full_evidence", candidate)
 
     def test_stale_article_and_future_article_are_skipped(self):
         spec = intl.SOURCES[2]
