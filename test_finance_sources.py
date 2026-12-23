@@ -84,12 +84,13 @@ class FinanceTests(unittest.TestCase):
              patch.object(gov.media,"APIFY_TOKEN","test-media"),patch.object(gov.media,"FACEBOOK_PAGE_URLS",[]),\
              patch.object(gov.requests,"post",return_value=response) as post:
             from datetime import timedelta
-            for i in range(5):
+            # 4 fixed pages leave 6 slots a batch for the other 38, so 7 batches cover all.
+            for i in range(7):
                 gov.fetch_government_news(set(),state,Mock(),NOW+timedelta(hours=i*2))
             batches=[c.kwargs["json"]["startUrls"] for c in post.call_args_list]
-            self.assertEqual(len(batches),5)
+            self.assertEqual(len(batches),7)
             self.assertTrue(all(len(b)==10 and {"https://www.facebook.com/mof.gov.iq","https://www.facebook.com/MOF.KRG"}.issubset(b) for b in batches))
-            self.assertEqual(len({p for b in batches for p in b}),40)
+            self.assertEqual(len({p for b in batches for p in b}),42)
             self.assertTrue(all(c.kwargs["params"]["maxTotalChargeUsd"]==.01 for c in post.call_args_list))
             self.assertTrue(all(c.kwargs["params"]["maxItems"]==8 for c in post.call_args_list))
 
