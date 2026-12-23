@@ -899,11 +899,12 @@ def split_long_telegram_article(title, body, source_label="", limit=4000):
         # including attribution. Otherwise find the largest safe body slice.
         remaining = body[offset:]
         if len(prefix) + len(html.escape(remaining)) + len(attribution) <= limit:
-            parts.append(prefix + html.escape(remaining) + attribution)
+            parts.append(prefix + html.escape(remaining))
             offset = len(body)
             break
 
-        available = limit - len(prefix)
+        # Reserve room for the source credit in case this becomes the final part.
+        available = limit - len(prefix) - len(attribution)
         low, high = 1, len(remaining)
         while low < high:
             middle = (low + high + 1) // 2
@@ -935,10 +936,12 @@ def split_long_telegram_article(title, body, source_label="", limit=4000):
         parts.append(prefix + html.escape(chunk))
         offset += cut
 
+    if not parts:
+        return None
+    parts[-1] += attribution
     if len(parts) < 2 or any(len(part) > limit for part in parts):
         return None
-    # The source credit belongs only at the end; it is included in the final
-    # part's size calculation above.
+    # The source credit is appended only after the final part is determined.
     return tuple(parts)
 
 
