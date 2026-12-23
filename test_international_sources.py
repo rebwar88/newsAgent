@@ -140,7 +140,7 @@ class InternationalNewsTests(unittest.TestCase):
         spec = next(x for x in intl.SOURCES if x["name"] == "CNN")
         entry = self.entry(
             url="https://news.google.com/rss/articles/TEST",
-            title="Iran attacks - CNN",
+            title="Iran war attacks - CNN",
             source={"href": "https://cnn.com", "title": "CNN"})
         candidate = intl._item(entry, spec, self.now)
         self.assertIsNotNone(candidate)  # Discovery-only; full article evidence is still required.
