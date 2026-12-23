@@ -140,6 +140,11 @@ class ReliabilityTests(unittest.TestCase):
         self.assertTrue(run_and_report.has_delivery_failure(
             "Telegram publication failed; keeping item for retry."
         ))
+        retry_line = "Telegram publication failed; item retained for retry in 60s. Continuing with other queued stories."
+        self.assertTrue(run_and_report.has_delivery_failure(retry_line))
+        self.assertIn(retry_line, run_and_report.private_summary(retry_line))
+        wordpress_line = "WordPress news sync failed safely (Timeout); queueing retry."
+        self.assertIn(wordpress_line, run_and_report.private_summary(wordpress_line))
         self.assertFalse(run_and_report.has_delivery_failure("Completed run. Processed 0 articles."))
 
     def test_delivery_failure_is_detected_for_independent_destinations(self):
