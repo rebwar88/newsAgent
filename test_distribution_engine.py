@@ -239,11 +239,11 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(calls, ["sendPhoto", "sendMessage", "sendMessage"])
 
     def test_private_summary_excludes_article_data(self):
-        log = ('Found 12 new items.\\n'
-               'DISTRIBUTION_COUNTS {"telegram": 1, "pna": 2}\\n'
-               'DISTRIBUTION_RESULT pna delivered agent=health reason=api_acknowledged\\n'
-               'DISTRIBUTION_AGENT_DELIVERED {"health": {"pna": {"delivered": 3}}}\\n'
-               'secret title and postgres://password\\nDuplicate of an already published story\\n')
+        log = ('Found 12 new items.\n'
+               'DISTRIBUTION_COUNTS {"telegram": 1, "pna": 2}\n'
+               'DISTRIBUTION_RESULT pna delivered agent=health reason=api_acknowledged\n'
+               'DISTRIBUTION_AGENT_DELIVERED {"health": {"pna": {"delivered": 3}}}\n'
+               'secret title and postgres://password\nDuplicate of an already published story\n')
         result = run_and_report.private_summary(log)
         self.assertIn("Found 12", result)
         self.assertIn("DISTRIBUTION_COUNTS", result)
