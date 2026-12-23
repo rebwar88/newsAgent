@@ -8,6 +8,8 @@ on:
       operation:
         type: string
         default: 'collect'
+  schedule:
+    - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
       operation:
@@ -49,7 +51,8 @@ jobs:
       ((github.event_name == 'workflow_dispatch' && inputs.operation != 'collect') ||
        (vars.GOVERNMENT_STANDALONE_ENABLED == 'true' &&
         github.repository == 'rebwar88/newsAgent' && (vars.GOVERNMENT_APIFY_AUTHORIZED || 'true') == 'true' &&
-        vars.GOVERNMENT_AGENT_ENABLED != 'true'))
+        vars.GOVERNMENT_AGENT_ENABLED != 'true')) &&
+      (github.event_name != 'schedule' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true')
     concurrency:
       group: government-only-intake
       cancel-in-progress: false
@@ -84,7 +87,8 @@ jobs:
     needs: government
     if: >-
       always() && !cancelled() && github.ref == 'refs/heads/main' && vars.GOVERNMENT_STANDALONE_ENABLED == 'true' &&
-      (inputs.operation == 'collect' || github.event_name == 'schedule' || github.event_name == 'push' || inputs.operation == 'direct')
+      (inputs.operation == 'collect' || github.event_name == 'schedule' || github.event_name == 'push' || inputs.operation == 'direct') &&
+      (github.event_name == 'workflow_dispatch' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true')
     concurrency:
       group: government-only-intake
       cancel-in-progress: false

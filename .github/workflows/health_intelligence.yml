@@ -8,6 +8,8 @@ on:
       operation:
         type: string
         default: 'run'
+  schedule:
+    - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
       operation:
@@ -78,7 +80,8 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' && vars.HEALTH_AGENT_ENABLED == 'true' &&
       (inputs.operation == 'run' || github.event_name == 'schedule' ||
-       (github.event_name == 'workflow_dispatch' && inputs.operation != 'test' && inputs.operation != 'validate'))
+       (github.event_name == 'workflow_dispatch' && inputs.operation != 'test' && inputs.operation != 'validate')) &&
+      (github.event_name != 'schedule' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true')
     concurrency:
       group: health-intelligence
       cancel-in-progress: false

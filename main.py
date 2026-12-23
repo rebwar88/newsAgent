@@ -81,6 +81,14 @@ TELEGRAM_CHANNELS = [
     "basnewsmedia"
 ]
 
+
+def tag_agent_items(items, agent_key):
+    """Attach the collector identity before items enter the shared queue."""
+    for item in items or []:
+        if isinstance(item, dict) and not item.get("agent_key"):
+            item["agent_key"] = agent_key
+    return items or []
+
 def atomic_json_write(path, value):
     # Local legacy writes remain atomic even before independent JSON activation.
     directory = os.path.dirname(os.path.abspath(path))
@@ -1518,19 +1526,19 @@ def run_agent():
         if not AGGREGATOR_SYNC_ONLY:
             retry_pending_dashboard_news(state)
     # Free direct sources run first; they do not need an Apify account.
-    new_items = government_bridge.receive(seen_ids, state.get("pending_items", []))
+    new_items = tag_agent_items(government_bridge.receive(seen_ids, state.get("pending_items", [])), "government")
     if os.getenv("HEALTH_BRIDGE_ENABLED", "").lower() == "true":
-        new_items.extend(health_bridge.receive(seen_ids, state.get('pending_items', [])))
-    new_items.extend(fetch_krg_finance(seen_ids))
-    new_items.extend(mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
-    new_items.extend(fetch_direct_government(seen_ids, state, fetch_telegram_public_channel))
-    new_items.extend(fetch_rss_news(seen_ids))
-    new_items.extend(fetch_international_news(seen_ids, state=state))
-    new_items.extend(fetch_kurdish_news(seen_ids))
+        new_items.extend(tag_agent_items(health_bridge.receive(seen_ids, state.get("pending_items", [])), "health"))
+    new_items.extend(tag_agent_items(fetch_krg_finance(seen_ids), "finance"))
+    new_items.extend(tag_agent_items(mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)), "finance"))
+    new_items.extend(tag_agent_items(fetch_direct_government(seen_ids, state, fetch_telegram_public_channel), "government"))
+    new_items.extend(tag_agent_items(fetch_rss_news(seen_ids), "news_collection"))
+    new_items.extend(tag_agent_items(fetch_international_news(seen_ids, state=state), "international"))
+    new_items.extend(tag_agent_items(fetch_kurdish_news(seen_ids), "kurdish"))
     for ch in TELEGRAM_CHANNELS:
-        new_items.extend(fetch_telegram_public_channel(ch, seen_ids))
+        new_items.extend(tag_agent_items(fetch_telegram_public_channel(ch, seen_ids), "telegram"))
     media_last = state.get("last_apify_at")
-    new_items.extend(fetch_facebook_via_apify(seen_ids, state))
+    new_items.extend(tag_agent_items(fetch_facebook_via_apify(seen_ids, state), "facebook"))
     # Keep at most one paid Actor invocation in each workflow. Government is
     # independently due; media failures never trigger a second-account fallback.
     if state.get("last_apify_at") == media_last:
@@ -1540,7 +1548,7 @@ def run_agent():
             else:
                 save_publication_state(state)
         if PRIVATE_STORE is not None:
-            new_items.extend(fetch_government_news(seen_ids, state, government_checkpoint))
+            new_items.extend(tag_agent_items(fetch_government_news(seen_ids, state, government_checkpoint), "government"))
         elif government_flag("GOVERNMENT_AGENT_ENABLED"):
             government_health(state, datetime.now(timezone.utc), "encrypted_state_required")
             save_publication_state(state)
@@ -1885,8 +1893,10 @@ def run_distribution(state, seen_ids, seconds=60, max_per_destination=None):
                                 max_per_destination=limits, seconds=seconds,
                                 telegram_interval=lambda count, urgent: 8 if urgent else (300 if count <= 1 else max(8, min(120, 600 / count))))
     distribution.compact(state, PRIVATE_STORE.checkpoint, seen_ids)
-    print("DISTRIBUTION_COUNTS", json.dumps(counts))
-    print("DISTRIBUTION_PENDING", json.dumps(distribution.summaries(state)))
+    print("DISTRIBUTION_COUNTS", json.dumps(counts, sort_keys=True))
+    print("DISTRIBUTION_PENDING", json.dumps(distribution.summaries(state), sort_keys=True))
+    print("DISTRIBUTION_AGENT_DELIVERED", json.dumps(distribution.agent_delivery_totals(state), sort_keys=True))
+    print("DISTRIBUTION_AGENT_PENDING", json.dumps(distribution.agent_pending_summaries(state), sort_keys=True))
 
 
 def main():

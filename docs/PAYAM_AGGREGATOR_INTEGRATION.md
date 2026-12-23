@@ -1,45 +1,51 @@
-# PayamNewsAggregator test ingestion
+# PayamNewsAggregator direct delivery
 
-This is a temporary one-way ingestion handoff. It sends original collected source items to the newsroom panel; it does not send the agent's Kurdish prepared text and does not replace the existing Telegram or WordPress archive flows.
+## Current data flow
 
-## GitHub Actions secrets
+1. NewsAgent collects source material through its existing collectors and specialist inboxes.
+2. NewsAgent applies its existing relevance, Sorani quality, translation and editorial preparation steps.
+3. The independent encrypted outbox stores the prepared Kurdish title/body and source metadata.
+4. The PNA delivery lane sends the prepared title/body directly to `POST /api/v1/agent/news`. This delivery does not depend on Telegram messages.
+5. Telegram and WordPress remain separate destination lanes. A failure in one lane does not cancel an acknowledged delivery to another.
 
-Configure these repository Actions secrets in `rebwar88/newsAgent`:
+The existing Telegram publication implementation is not replaced by this API path.
 
-- `PAYAM_AGGREGATOR_INGEST_URL`: the panel HTTPS endpoint, ending in `/api/v1/agent/news`.
-- `PAYAM_AGGREGATOR_INGEST_TOKEN`: a long random bearer token matching `PAYAM_NEWS_AGENT_TOKEN` in the panel's server environment.
+## API contract
 
-Never commit the token or put it in the URL.
+- Method: `POST`
+- Path: `/api/v1/agent/news`
+- Authentication: `Authorization: Bearer <token>`
+- Transport: HTTPS (loopback HTTP is only allowed for an explicit local development test).
+- Batch size: 1–50 items.
+- Prepared fields: `title`, `content`, `prepared_method`.
+- Attribution fields: `id`, `source_type`, `source_name`, `agent_key`, `link`, `author`, `source_published_at`.
+- The panel stores the stable producer key in `news_items.agent_key`.
+- The response includes `accepted`, `created`, `existing` and per-agent accepted/created/existing counts.
 
-## Safe test
+The panel marks accepted prepared Kurdish content as rewritten and stores it as a completed NewsAgent rewrite. It does not run a second automatic rewrite on this path.
 
-### Local panel on the same computer
+## Agent attribution
 
-1. Start the panel locally with `php artisan serve --host=127.0.0.1 --port=8000`.
-2. Install the newsAgent Python requirements in a local clone of this repository.
-3. In PowerShell, set the panel URL, matching token, and the explicit loopback-only HTTP opt-in:
+The collector assigns an explicit producer key before queueing. Current keys include `health`, `government`, `finance`, `international`, `kurdish`, `news_collection`, `telegram` and `facebook`. Existing explicit keys are preserved.
 
-   ```powershell
-   $env:PAYAM_AGGREGATOR_INGEST_URL = 'http://127.0.0.1:8000/api/v1/agent/news'
-   $env:PAYAM_AGGREGATOR_INGEST_TOKEN = '<same token as panel .env>'
-   $env:PAYAM_AGGREGATOR_ALLOW_LOCAL_HTTP = 'true'
-   $env:AGGREGATOR_SYNC_ONLY = 'true'
-   $env:PUBLISH_ENABLED = 'false'
-   python main.py
-   ```
+NewsAgent's encrypted state accumulates confirmed delivery totals by agent and destination. Pending/retry/uncertain counts are reported separately. A confirmed API acknowledgment is not conflated with an ambiguous network outcome.
 
-   This sends source items from the local agent process and skips Telegram publication. It may collect only items not already in the agent's seen cache, plus items still waiting in its pending queue.
+## GitHub Actions configuration
 
-### GitHub Actions
+In `rebwar88/newsAgent`, configure:
 
-GitHub-hosted Actions cannot reach a developer's `localhost`. For a GitHub Actions test, deploy the panel to a non-production HTTPS URL, configure the two Actions secrets above, then open Actions → Automated News Workflow → Run workflow and enable **aggregator_sync_only**. This collects current pending items, sends them to the panel, and exits before the Telegram publication loop. Normal scheduled runs keep their existing Telegram behavior and will also send newly collected items when the two secrets are configured.
+- `PAYAM_AGGREGATOR_INGEST_URL`: the full HTTPS endpoint ending in `/api/v1/agent/news`.
+- `PAYAM_AGGREGATOR_INGEST_TOKEN`: the matching bearer token.
 
-The agent keeps failed ingestion items in `publication_state.json` and retries them on later runs. The panel accepts batches idempotently using source identity plus the agent item ID.
+On the Payam server, set `PAYAM_NEWS_AGENT_TOKEN` in the private environment. Never commit, log or put the token in the URL.
 
-## Data preserved
+## Safe verification
 
-The panel receives source name/type, agent item ID, original title/body, source link, and source publication time. It creates no AI rewrite from this handoff; the panel's own rewrite workflow remains responsible for its editorial draft. Exact content matches may be linked as duplicates; distinct updates remain separate records.
+Do not run a production publishing workflow merely to test the integration. Use the isolated unit/feature tests first. A controlled live test requires the Payam migration to be deployed, the endpoint and matching secrets to be present, and the NewsAgent schedule to remain paused until an operator deliberately resumes it.
 
-## Temporary boundary
+Verify all three separately:
+1. NewsAgent logs show `DISTRIBUTION_RESULT pna delivered agent=<key> reason=api_acknowledged`.
+2. The cumulative `DISTRIBUTION_AGENT_DELIVERED` metric increments for that agent and PNA destination.
+3. The Payam newsroom displays the same prepared Kurdish title/body and `agent_key`; repeated delivery must not create a second row for the same source ID.
 
-This connector is a test bridge, not the permanent panel agent. It is isolated from Telegram publication and the existing WordPress archive integration. A native PayamNewsAggregator agent can replace it later.
+Unit and feature tests use mocked transports / SQLite. They do not prove production network reachability, server migration status, or panel-level receipt.

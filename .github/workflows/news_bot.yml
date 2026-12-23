@@ -35,9 +35,11 @@ jobs:
     uses: ./.github/workflows/government_standalone.yml
     secrets: inherit
   run-news-bot:
+    # Wait for manual intake jobs so the same run can import their completed snapshots.
+    needs: [health-intake, government-intake]
     # Pause automatic push/schedule runs for a controlled state cutover.
-    # workflow_dispatch remains available for the one explicitly controlled bootstrap.
-    if: github.event_name == 'workflow_dispatch' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true'
+    # workflow_dispatch remains available for explicit controlled runs.
+    if: always() && (github.event_name == 'workflow_dispatch' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -88,7 +90,7 @@ jobs:
           PUBLISH_ENABLED: "true"
           INDEPENDENT_DISTRIBUTION_ENABLED: ${{ vars.INDEPENDENT_DISTRIBUTION_ENABLED }}
           NEWSAGENT_JSON_KEY: ${{ secrets.NEWSAGENT_JSON_KEY }}
-          NEWSAGENT_JSON_BOOTSTRAP: ${{ vars.NEWSAGENT_JSON_BOOTSTRAP }}
+          NEWSAGENT_JSON_BOOTSTRAP: "false"
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
           GOVERNMENT_STANDALONE_ENABLED: ${{ vars.GOVERNMENT_STANDALONE_ENABLED }}
           HEALTH_BRIDGE_ENABLED: ${{ vars.HEALTH_BRIDGE_ENABLED }}

@@ -1,5 +1,6 @@
 """Single-attempt, bounded HTTP adapters for the existing PNA and WP contracts."""
 from urllib.parse import urlparse
+import re
 
 import requests
 from health_bridge import fields as health_metadata
@@ -125,7 +126,22 @@ def send_json(dest, job, endpoint, token, local_http=False):
             delay = 60
         return "retry", "rate_limited", max(60, delay)
     if response.status_code in (400, 401, 403, 404, 405, 413, 415, 422):
-        return "manual_review", "http_" + str(response.status_code), 0
+        reason = "http_" + str(response.status_code)
+        if response.status_code == 422:
+            try:
+                validation_result = response.json()
+            except ValueError:
+                validation_result = {}
+            errors = validation_result.get("errors") if isinstance(validation_result, dict) else None
+            if isinstance(errors, dict):
+                fields = []
+                for field in sorted(errors)[:3]:
+                    token = re.sub(r"[^A-Za-z0-9]+", "_", str(field)).strip("_")[:32]
+                    if token:
+                        fields.append(token)
+                if fields:
+                    reason += "_" + "_".join(fields)
+        return "manual_review", reason[:120], 0
     if response.status_code not in (200, 201):
         return "uncertain", "http_" + str(response.status_code), 0
     try:
