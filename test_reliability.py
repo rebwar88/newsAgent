@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch, Mock
 
 import main
+import run_and_report
 
 
 class ReliabilityTests(unittest.TestCase):
@@ -134,6 +135,19 @@ class ReliabilityTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         failed = {"id": "failed", "progress": {"eligible_at": (now - timedelta(seconds=1)).isoformat()}}
         self.assertEqual(main.choose_pending([failed], {}, set(), now)["id"], "failed")
+
+    def test_delivery_failure_is_detected_for_legacy_telegram(self):
+        self.assertTrue(run_and_report.has_delivery_failure(
+            "Telegram publication failed; keeping item for retry."
+        ))
+        self.assertFalse(run_and_report.has_delivery_failure("Completed run. Processed 0 articles."))
+
+    def test_delivery_failure_is_detected_for_independent_destinations(self):
+        output = 'DISTRIBUTION_PENDING {"telegram":{"delivered":2},"pna":{"retry":1},"wordpress":{"delivered":2}}'
+        self.assertTrue(run_and_report.has_delivery_failure(output))
+        self.assertFalse(run_and_report.has_delivery_failure(
+            'DISTRIBUTION_PENDING {"telegram":{"delivered":2},"pna":{"queued":1},"wordpress":{"delivered":2}}'
+        ))
 
     def test_failed_delivery_not_marked_seen(self):
         item = {"id": "story-1", "source": "test", "content": "This is a long enough test article for rewriting.", "link": ""}
