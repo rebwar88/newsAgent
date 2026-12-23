@@ -30,7 +30,7 @@ def private_summary(value):
         r"Collection relevance: \d+/\d+ candidates accepted\.",
         r"Completed run\. Prepared \d+ articles for independent delivery\.",
         r"Telegram publication failed; keeping item for retry\.",
-        r"Telegram publication failed; item retained for retry in \d+s\.",
+        r"Telegram publication failed; item retained for retry in \d+s\..*",
         r"WordPress news sync failed safely \([A-Za-z_][A-Za-z0-9_]*\); queueing retry\.",
         r"PayamNewsAggregator sync failed(?: safely)?(?: \([A-Za-z_][A-Za-z0-9_]*\))?",
         r"Encrypted JSON checkpoint ready\.",
