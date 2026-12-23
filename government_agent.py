@@ -90,7 +90,8 @@ def registry():
         if key in result:
             continue  # retain the evidence-backed source identity
         result[key] = {"url": entry["url"], "name": name.strip(),
-                       "finance_priority": entry.get("priority") == "finance" and key in ("page:mof.gov.iq", "page:mof.krg")}
+                       "finance_priority": entry.get("priority") == "finance" and key in ("page:mof.gov.iq", "page:mof.krg"),
+                       "always": entry.get("priority") == "always"}
     if len(result) > 50:
         raise ValueError("registry exceeds 50 pages")
     return result
@@ -125,11 +126,13 @@ def stamp(value):
 
 
 def choose_batch(sources, pages, now, cursor):
-    """Always include finance; balance oldest attempts and recovery."""
+    """Always include finance and pages marked "always"; balance oldest attempts and recovery."""
     finance = [k for k in sources if sources[k]["finance_priority"]]
-    ordinary = [k for k in sources if k not in finance]
     width = 10 if len(finance) == 2 else 3
-    count = min(width - len(finance), len(ordinary))
+    # At least one slot stays for the rotation, whatever the registry marks.
+    fixed = (finance + [k for k in sources if sources[k].get("always") and k not in finance])[:width-1]
+    ordinary = [k for k in sources if k not in fixed]
+    count = min(width - len(fixed), len(ordinary))
     rotated = ordinary[cursor % len(ordinary):] + ordinary[:cursor % len(ordinary)] if ordinary else []
     important = {"page:kurdistan","page:iraqipresidency.media","page:iraqgovspox","page:krg.moi.official",
                  "page:ministry.of.interior.iraq","page:mod.mil.iq","page:krg.mopa.official"}
@@ -148,7 +151,7 @@ def choose_batch(sources, pages, now, cursor):
     remaining = [k for k in rotated if k not in selected]
     remaining.sort(key=age, reverse=True)
     selected += remaining[:count-len(selected)]
-    return finance + selected, (cursor+count) % len(ordinary) if ordinary else 0
+    return fixed + selected, (cursor+count) % len(ordinary) if ordinary else 0
 
 
 def safe_post(raw, key, source, now):
@@ -181,7 +184,7 @@ def safe_post(raw, key, source, now):
     # A brief caption with an attached image may omit the actual statement.
     if images and len(text)<250:
         return "review", item
-    if len(text) >= 30 and (source["finance_priority"] or official_statement(text)):
+    if len(text) >= 30 and (source["finance_priority"] or source.get("always") or official_statement(text)):
         return "news", item
     # Do not silently discard unfamiliar government wording or image notices.
     return "review", item

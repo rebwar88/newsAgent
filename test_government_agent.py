@@ -181,10 +181,34 @@ class GovernmentTests(unittest.TestCase):
 
 
 class BuiltinRegistryTests(unittest.TestCase):
+    def test_prime_minister_post_needs_no_statement_keyword(self):
+        now = datetime.now(timezone.utc)
+        raw = {"post_id":"1","url":"https://www.facebook.com/alifalihalzaidy/posts/1","time":now.isoformat(),
+               "text":"استقبلنا اليوم في بغداد وفداً من رجال الأعمال وبحثنا دعم الاستثمار في البلاد"}
+        source = {"url":"https://www.facebook.com/alifalihalzaidy","name":"PM","finance_priority":False}
+        self.assertEqual(gov.safe_post(raw,"page:alifalihalzaidy",source,now)[0], "review")
+        self.assertEqual(gov.safe_post(raw,"page:alifalihalzaidy",{**source,"always":True},now)[0], "news")
+
+    def test_prime_minister_pages_are_in_every_batch(self):
+        with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":""}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
+            sources = gov.registry()
+        now, pages, cursor, seen = datetime.now(timezone.utc), {}, 0, set()
+        for turn in range(12):
+            batch, cursor = gov.choose_batch(sources, pages, now + timedelta(minutes=120*turn), cursor)
+            self.assertEqual(len(batch), 10)
+            self.assertEqual(len(set(batch)), 10)
+            self.assertTrue({"page:alifalihalzaidy", "page:iraqipmo", "page:mof.gov.iq", "page:mof.krg"} <= set(batch))
+            for key in batch:
+                pages.setdefault(key, {})["last_attempt"] = (now + timedelta(minutes=120*turn)).isoformat()
+            seen.update(batch)
+        self.assertEqual(seen, set(sources))
+
     def test_no_manual_variable_required(self):
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":""}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
             result = gov.registry()
-        self.assertEqual(len(result), 40)
+        self.assertEqual(len(result), 42)
+        self.assertTrue(result["page:alifalihalzaidy"]["always"])
+        self.assertTrue(result["page:iraqipmo"]["always"])
         self.assertIn("page:kurdistan", result)
         self.assertIn("page:mofa.iq", result)
         self.assertTrue(result["page:mof.krg"]["finance_priority"])
@@ -201,7 +225,7 @@ class BuiltinRegistryTests(unittest.TestCase):
                             {"url":"https://www.facebook.com/ExtraFixture", "name":"Extra"}])
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":extra}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
             result = gov.registry()
-        self.assertEqual(len(result), 41)
+        self.assertEqual(len(result), 43)
         self.assertNotEqual(result["page:mofa.iq"]["name"], "Replacement")
 
 if __name__=="__main__":
