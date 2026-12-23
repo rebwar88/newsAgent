@@ -13,6 +13,7 @@ No database service is required. This version replaces the proposed PostgreSQL c
 - Known flood-control responses use route-specific backoff. Telegram pace is independent of the two JSON API destinations. The existing source QA and translation requirements remain.
 - Other destinations get unsplit prepared text. Telegram keeps the two-part constraint; an oversize article is held for manual review. The APIs receive stable source IDs and an Idempotency-Key, but receiver-side idempotency has not yet been verified.
 - The legacy JSON file writes also use atomic local replacement; an ephemeral local file alone is not treated as a durable remote checkpoint.
+- During explicit bootstrap, legacy `government_sealed` queue envelopes are authenticated and decrypted in memory with `GOVERNMENT_STATE_KEY`, with queue name and item ID checked before the original record is placed in the encrypted private checkpoint. Missing or incorrect keys fail closed; plaintext is never logged and the public legacy files are not rewritten by the migration reader.
 - No new paid API or database subscription is introduced. GitHub operations, state size, runner time, and repository storage must be monitored after rollout. The state component reuses ciphertext objects when plaintext is unchanged. Each component has a 24 MiB plaintext safety limit, not a promise of unlimited queue capacity.
 
 ## Activation checklist
