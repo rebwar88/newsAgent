@@ -272,7 +272,7 @@ class DistributionTests(unittest.TestCase):
         def drain_with_test_senders(state, seen_ids, seconds=60, max_per_destination=None):
             senders = {
                 dest: (lambda job, progress, route=dest:
-                       (deliveries.append((route, job["article"]["id"])) or "delivered",
+                       (deliveries.append((route, job["article"]["id"], job["article"].get("agent_key"))) or "delivered",
                         "mock_ack", 0))
                 for dest in de.DESTINATIONS
             }
@@ -311,7 +311,7 @@ class DistributionTests(unittest.TestCase):
             pna.assert_not_called()
         self.assertEqual(store.state["pending_items"], [])
         self.assertEqual(store.seen, {"test-1"})
-        self.assertEqual(set(deliveries), {(dest, "test-1") for dest in de.DESTINATIONS})
+        self.assertEqual(set(deliveries), {(dest, "test-1", "news_collection") for dest in de.DESTINATIONS})
         self.assertEqual(store.state["distribution_outbox"], {})
         receipt = store.state["distribution_receipts"][-1]
         self.assertEqual({k: v["status"] for k, v in receipt["targets"].items()},
