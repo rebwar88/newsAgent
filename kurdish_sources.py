@@ -497,10 +497,10 @@ def _fetch_site(spec, seen_ids):
     return items
 
 
-def fetch_kurdish_news(seen_ids):
+def fetch_kurdish_news(seen_ids, sites=SITES):
     found = []
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {pool.submit(_fetch_site, spec, seen_ids): spec for spec in SITES}
+        futures = {pool.submit(_fetch_site, spec, seen_ids): spec for spec in sites}
         for future in as_completed(futures):
             try:
                 found.extend(future.result())

@@ -14,8 +14,18 @@ import time
 DESTINATIONS = ("telegram", "pna", "wordpress")
 TERMINAL = {"delivered", "disabled"}
 BLOCKED = {"uncertain", "manual_review"}
+# Problems of one story, which say nothing about the Telegram route itself.
+STORY_ONLY_REASONS = {"translation_pending", "article_exceeds_two_messages", "multipart_signature_changed"}
 RETRY_DELAYS = (30, 60, 120, 300, 600, 1800, 3600)
 MAX_ATTEMPTS = 12
+# PNA upserts by source and external ID, so repeating a request cannot create a
+# second story. Telegram and WordPress have no such verified guarantee.
+IDEMPOTENT = {"pna"}
+MAX_PRIORITY_WAIT = timedelta(minutes=45)
+
+
+def _resolve(dest, outcome):
+    return "retry" if outcome == "uncertain" and dest in IDEMPOTENT else outcome
 
 
 def article_agent_key(article):
@@ -94,7 +104,7 @@ def queue(state):
     return data
 
 
-def enqueue(state, item, prepared, destinations, checkpoint, now=None, urgent=False):
+def enqueue(state, item, prepared, destinations, checkpoint, now=None, urgent=False, priority=1):
     now = now or utcnow()
     article_id = str(item.get("id") or "")
     if not article_id or not isinstance(prepared, dict) or not prepared.get("title") or not prepared.get("body"):
@@ -115,7 +125,7 @@ def enqueue(state, item, prepared, destinations, checkpoint, now=None, urgent=Fa
     metadata["progress"] = {"method": item.get("prepared_method", "unknown"),
                             "received_at": item.get("fetched_at", stamp(now))}
     job = {"article": metadata, "prepared": deepcopy(prepared),
-           "created_at": stamp(now), "urgent": bool(urgent), "targets": {}}
+           "created_at": stamp(now), "urgent": bool(urgent), "priority": priority, "targets": {}}
     for dest in DESTINATIONS:
         job["targets"][dest] = {"status": "queued" if dest in selected else "disabled",
                                 "attempts": 0, "next_at": stamp(now)}
@@ -131,9 +141,12 @@ def recover(state, checkpoint):
     """A crash after a remote side effect cannot be distinguished from success."""
     changed = False
     for job in queue(state).values():
-        for target in job["targets"].values():
+        for dest, target in job["targets"].items():
             if target["status"] == "sending":
                 target.update(status="uncertain", reason="interrupted_delivery", updated_at=stamp(utcnow()))
+                changed = True
+            if target["status"] == "uncertain" and dest in IDEMPOTENT:
+                target.update(status="retry", next_at=stamp(utcnow()), updated_at=stamp(utcnow()))
                 changed = True
     if changed:
         checkpoint()
@@ -165,7 +178,10 @@ def eligible(state, dest, now=None):
         article = job["article"]
         partial = dest == "telegram" and (article.get("telegram_delivery", {}).get("sent") == 1
                                           or article.get("telegram_media_sent"))
-        return (not bool(partial), not job.get("urgent", False), job["created_at"])
+        # Priority orders busy queues, but a long wait always wins over it.
+        waited = now - datetime.fromisoformat(job["created_at"]) > MAX_PRIORITY_WAIT
+        priority = 0 if waited else job.get("priority", 1)
+        return (not bool(partial), not job.get("urgent", False), priority, job["created_at"])
     return sorted(jobs, key=order)
 
 
@@ -199,6 +215,7 @@ def dispatch_one(state, article_id, dest, sender, checkpoint, now=None, lock=Non
         outcome, reason, retry_after = "uncertain", type(exc).__name__, 0
     if outcome not in ("delivered", "retry", "uncertain", "manual_review"):
         outcome, reason = "uncertain", "invalid_sender_response"
+    outcome = _resolve(dest, outcome)
     with lock:
         job = queue(state)[article_id]
         target = job["targets"][dest]
@@ -384,6 +401,8 @@ def drain_batch(state, senders, durable_checkpoint, max_per_destination=10, seco
                 outcome, reason, retry_after = "uncertain", type(exc).__name__, 0
             if outcome not in ("delivered", "retry", "uncertain", "manual_review"):
                 outcome, reason, retry_after = "uncertain", "invalid_sender_response", 0
+            ambiguous = outcome == "uncertain"
+            outcome = _resolve(dest, outcome)
             with lock:
                 job = queue(state)[ident]
                 target = job["targets"][dest]
@@ -410,13 +429,13 @@ def drain_batch(state, senders, durable_checkpoint, max_per_destination=10, seco
                       "reason=" + reason_token)
             # Stop only this lane on rate limits, ambiguous transport or bad
             # destination configuration. Other destinations continue.
-            if outcome == "uncertain" or reason in (
+            if ambiguous or reason in (
                 "rate_limited", "missing_or_invalid_destination_config",
                 "telegram_destination_not_configured", "http_401", "http_403",
-                "http_404", "http_405", "connection_timeout"
+                "http_404", "http_405", "connection_timeout", "connection_not_established"
             ):
                 break
-            if dest == "telegram" and outcome != "delivered":
+            if dest == "telegram" and outcome != "delivered" and reason not in STORY_ONLY_REASONS:
                 break
 
         # Only the live worker knows which claims were never attempted. Release

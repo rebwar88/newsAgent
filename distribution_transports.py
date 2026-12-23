@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 import re
 
 import requests
+from urllib3.exceptions import NewConnectionError
 from health_bridge import fields as health_metadata
 
 
@@ -92,6 +93,12 @@ def wordpress_payload(job):
             "media": media, "published_at": job["created_at"]}
 
 
+def never_connected(exc):
+    """True only when no connection was opened, so the request cannot have arrived."""
+    cause = exc.args[0] if exc.args else None
+    return isinstance(getattr(cause, "reason", cause), NewConnectionError)
+
+
 def send_json(dest, job, endpoint, token, local_http=False):
     from sorani_quality import delivery_issue
     if delivery_issue(job["prepared"].get("title"), job["prepared"].get("body"), job["article"].get("prepared_method")):
@@ -117,6 +124,8 @@ def send_json(dest, job, endpoint, token, local_http=False):
     except requests.ConnectTimeout:
         return "retry", "connection_timeout", 0
     except requests.RequestException as exc:
+        if never_connected(exc):
+            return "retry", "connection_not_established", 0
         # The API may have committed the article before the response was lost.
         return "uncertain", type(exc).__name__, 0
     if response.status_code == 429:

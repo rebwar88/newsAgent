@@ -17,29 +17,53 @@ on:
         required: false
         default: false
         type: boolean
-
-concurrency:
-  group: news-agent-publication
-  cancel-in-progress: false
+      force_intake:
+        description: "Run health and government intake now instead of waiting for the 15-minute turn"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 jobs:
+  # Health and government intake take several minutes. They run beside delivery,
+  # every 15 minutes, and the next delivery run imports their saved snapshot.
+  intake-turn:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      due: ${{ steps.turn.outputs.due }}
+    steps:
+      - id: turn
+        env:
+          FORCE: ${{ inputs.force_intake }}
+        run: |
+          if [ "$FORCE" = true ] || [ $((10#$(date -u +%M) % 15)) -lt 5 ]; then
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "due=false" >> "$GITHUB_OUTPUT"
+          fi
   health-intake:
-    if: github.event_name == 'workflow_dispatch' && vars.HEALTH_AGENT_ENABLED == 'true'
+    needs: intake-turn
+    if: needs.intake-turn.outputs.due == 'true' && vars.HEALTH_AGENT_ENABLED == 'true'
     uses: ./.github/workflows/health_intelligence.yml
     secrets: inherit
   government-intake:
-    if: github.event_name == 'workflow_dispatch' && vars.GOVERNMENT_STANDALONE_ENABLED == 'true'
+    needs: intake-turn
+    if: needs.intake-turn.outputs.due == 'true' && vars.GOVERNMENT_STANDALONE_ENABLED == 'true'
     uses: ./.github/workflows/government_standalone.yml
     secrets: inherit
   run-news-bot:
-    # Wait for manual intake jobs so the same run can import their completed snapshots.
-    needs: [health-intake, government-intake]
     # Pause automatic push/schedule runs for a controlled state cutover.
     # workflow_dispatch remains available for explicit controlled runs.
-    if: always() && (github.event_name == 'workflow_dispatch' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true')
+    if: github.event_name == 'workflow_dispatch' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true'
+    # Only delivery is serialized, so a slow intake cannot delay or cancel it.
+    concurrency:
+      group: news-agent-publication
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -83,7 +107,7 @@ jobs:
           tesseract --list-langs
 
       - name: Validate Python syntax
-        run: python -m py_compile main.py run_and_report.py dashboard_export.py government_ocr.py
+        run: python -m py_compile main.py agent_config.py run_and_report.py dashboard_export.py government_ocr.py
 
       - name: Execute News Automation Script
         env:

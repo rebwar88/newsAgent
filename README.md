@@ -69,3 +69,33 @@
 3. پاش تاقیکردنەوە، وەڵامی سەرکەوتوو `204` ـە.
 
 تۆکنەکە تەنها لە cron-job.org دابنێ و هەرگیز لە کۆددا مەینووسە.
+
+---
+
+### زیادکردنی ئەیجێنتی نوێ بەبێ گۆڕینی کۆد
+
+هەموو ئەیجێنتەکان لە فایلی `agents.json` ـدان. بۆ زیادکردنی ئەیجێنتێک، بەشێکی وەک ئەمە بخە ناو لیستی `agents`:
+
+```json
+{
+  "key": "sports",
+  "name": "هەواڵی وەرزشی",
+  "enabled": true,
+  "priority": 1,
+  "destinations": ["telegram", "pna", "wordpress"],
+  "relevance": "all",
+  "sources": [
+    {"type": "rss", "url": "https://example.com/sport/rss"},
+    {"type": "telegram", "channel": "channel_name"},
+    {"type": "website", "url": "https://example.com/", "pattern": "^/news/\\d+$", "name": "Example"}
+  ]
+}
+```
+
+- `key`: ناسنامەی ئەیجێنت بە پیتی بچووکی ئینگلیزی. هەمان کلیل لە PNA لە `/admin/agents` تۆمار بکە و گرووپەکەی هەڵبژێرە.
+- `destinations`: شوێنەکانی ناردن. `wordpress` داشبۆردەکەیە.
+- `priority`: لە `0` (یەکەم) تا `9` (دواین).
+- `relevance`: `all` هەموو هەواڵی سەرچاوەکان وەردەگرێت؛ `regional` تەنها هەواڵی پەیوەندیدار بە کوردستان و ناوچەکە.
+- `enabled`: بە `false` ئەیجێنتەکە ڕادەگیرێت.
+
+ئەگەر بەشێک هەڵەی تێدا بێت، تەنها ئەو ئەیجێنتە پشتگوێ دەخرێت و لە لۆگدا `AGENT_CONFIG_ERROR` دەنووسرێت؛ ئەوانی تر بەردەوام دەبن.
