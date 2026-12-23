@@ -126,7 +126,19 @@ def is_relevant(title, summary=""):
         "iran", "syria", "turkey", "saudi_arabia", "jordan",
         "middle_east", "islamic_world",
     }
-    return editorial.assess_relevance(title, summary)["regional_match"]
+    assessment = editorial.assess_relevance(title, summary)
+    if not assessment["regional_match"]:
+        return False
+    topics = set(assessment["topics"])
+    # Iran-only culture, sport and general-interest headlines are not part of
+    # this collector's remit. Iran stories qualify when they concern conflict,
+    # security, diplomacy or sanctions; cross-border regional stories remain in.
+    non_iran_region = {"kurdistan", "kurdish_people_four_parts", "iraq",
+                       "iraqi_people_and_institutions", "syria", "turkey",
+                       "saudi_arabia", "jordan", "middle_east", "islamic_world"}
+    if "iran" in topics and not topics.intersection(non_iran_region | {"iran_us_war"}):
+        return bool(CONFLICT.search(str(title or "") + " " + str(summary or "")))
+    return True
 
 def _site_allowed(url, domains):
     parsed = urlparse(url)
