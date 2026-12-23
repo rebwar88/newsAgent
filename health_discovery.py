@@ -18,6 +18,12 @@ EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/"
 
 
+def is_event_page(link):
+    """Meetings, classes and calendars are published beside news but are not news."""
+    segments = urlparse(link).path.lower().split("/")
+    return any(part in ("event", "events", "calendar") for part in segments)
+
+
 def clean(value):
     text = BeautifulSoup(html.unescape(str(value or "")), "html.parser").get_text(" ")
     return " ".join(text.split())
@@ -41,7 +47,7 @@ def fresh(value, now=None):
 
 def item(source, method, title, link, content="", published=None, level="summary", **extra):
     title, link = clean(title), str(link or "").strip()
-    if len(title) < 12 or urlparse(link).scheme != "https" or not fresh(published):
+    if len(title) < 12 or urlparse(link).scheme != "https" or is_event_page(link) or not fresh(published):
         return None
     row = dict(title=title[:500], link=link, content=clean(content)[:60000],
                content_level=level if content else "headline", source=source["url"],
