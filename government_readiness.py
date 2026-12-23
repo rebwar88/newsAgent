@@ -10,6 +10,21 @@ from json_state import legacy_snapshot, STATE_REF
 def enabled(name):
     return os.getenv(name,"").lower()=="true"
 
+def monthly_room(token):
+    """Say which monthly budgets the account can carry. This log is public, so no amounts."""
+    try:
+        r=requests.get("https://api.apify.com/v2/users/me/limits",
+                       headers={"Authorization":"Bearer "+token},timeout=12,allow_redirects=False)
+        r.raise_for_status()
+        data=r.json()["data"]
+        limit=float(data["limits"]["maxMonthlyUsageUsd"])
+        used=float(data["current"]["monthlyUsageUsd"])
+    except (requests.RequestException,ValueError,KeyError,TypeError) as exc:
+        return {"account_limits":type(exc).__name__}
+    return {"account_limits":"ok","monthly_limit_covers_usd":[x for x in (4.5,9,18,27,45) if limit>=x],
+            "over_half_used":used>limit/2}
+
+
 def main():
     token=os.getenv("GOVERNMENT_APIFY_TOKEN","")
     media=os.getenv("APIFY_TOKEN","")
@@ -51,6 +66,7 @@ def main():
             result["actor_metadata"]="http_"+str(r.status_code)
         except requests.RequestException:
             result["actor_metadata"]="transport_error"
+        result.update(monthly_room(token))
     print("GOVERNMENT_READINESS "+json.dumps(result,sort_keys=True))
 if __name__=="__main__":
     main()
