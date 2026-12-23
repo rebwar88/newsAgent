@@ -118,6 +118,11 @@ class DiscoveryTests(unittest.TestCase):
     def test_old_items_skipped(self):
         self.assertIsNone(discovery.item(SOURCE, "rss", TITLE, "https://example.org/a", "x", "2001-01-01"))
 
+    def test_event_pages_are_not_news(self):
+        for path in ("event/yale-gim-weekly-meeting-16/", "en/Events/open-day", "calendar/2026/12"):
+            self.assertIsNone(discovery.item(SOURCE, "html", TITLE, "https://example.org/" + path))
+        self.assertTrue(discovery.item(SOURCE, "html", TITLE, "https://example.org/news/adverse-events-study"))
+
     def test_sitemap_needs_recent_date(self):
         xml = f"""<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
         <url><loc>https://example.org/news/new-measles-campaign-begins</loc><lastmod>{NOW.date()}</lastmod></url>
