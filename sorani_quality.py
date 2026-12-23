@@ -96,7 +96,7 @@ def delivery_issue(title, body, method=None):
     if method == "original_pending_translation":
         return "translation pending"
     for label, value in (("headline", title), ("body", body)):
-        value = re.sub(r"https?://\\S+|www\\.\\S+", "", str(value or "")).strip()
+        value = re.sub(r"https?://\S+|www\.\S+", "", str(value or "")).strip()
         if not value or not SORANI_CHARS.search(value):
             return label + ": Sorani not established"
         if _persian_residue(value, headline=(label == "headline")):

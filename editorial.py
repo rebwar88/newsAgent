@@ -55,7 +55,7 @@ def _term_matches(norm, term):
 
 REGIONAL_TOPICS = {
     "kurdistan", "kurdish_people_four_parts", "iraq", "iraqi_people_and_institutions",
-    "iran", "iran_us_war", "syria", "turkey", "saudi_arabia", "jordan",
+    "kurdistan_public_affairs", "iran", "iran_us_war", "syria", "turkey", "saudi_arabia", "jordan",
     "middle_east", "islamic_world",
 }
 
@@ -70,7 +70,8 @@ def assess_relevance(title, body=""):
     headline_topics = set(match_topics(title)) & REGIONAL_TOPICS
     lead_topics = set(match_topics(lead)) & REGIONAL_TOPICS
     topics = headline_topics | lead_topics
-    local = {"kurdistan", "kurdish_people_four_parts", "iraq", "iraqi_people_and_institutions"}
+    local = {"kurdistan", "kurdish_people_four_parts", "iraq", "iraqi_people_and_institutions",
+             "kurdistan_public_affairs"}
     score = min(100, (80 if headline_topics & local else 65 if headline_topics else
                       55 if lead_topics & local else 40 if lead_topics else 0)
                 + (10 if headline_topics & lead_topics and body != title else 0))

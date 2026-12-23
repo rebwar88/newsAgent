@@ -148,11 +148,16 @@ class ReliabilityTests(unittest.TestCase):
         self.assertFalse(run_and_report.has_delivery_failure("Completed run. Processed 0 articles."))
 
     def test_delivery_failure_is_detected_for_independent_destinations(self):
-        output = 'DISTRIBUTION_PENDING {"telegram":{"delivered":2},"pna":{"retry":1},"wordpress":{"delivered":2}}'
-        self.assertTrue(run_and_report.has_delivery_failure(output))
-        self.assertFalse(run_and_report.has_delivery_failure(
-            'DISTRIBUTION_PENDING {"telegram":{"delivered":2},"pna":{"queued":1},"wordpress":{"delivered":2}}'
-        ))
+        failed = run_and_report.has_delivery_failure
+        line = "DISTRIBUTION_RESULT {} {} agent=health reason=x\n".format
+        self.assertTrue(failed(line("wordpress", "uncertain") + line("wordpress", "delivered")))
+        self.assertTrue(failed(line("telegram", "manual_review")))
+        self.assertTrue(failed(line("pna", "retry")))
+        # A retried story is not a failed run while its destination still works.
+        self.assertFalse(failed(line("pna", "retry") + line("pna", "delivered")))
+        # Stories blocked in earlier runs do not fail a run that delivered normally.
+        self.assertFalse(failed('DISTRIBUTION_PENDING {"wordpress":{"uncertain":10}}\n' + line("pna", "delivered")))
+        self.assertTrue(failed("AGENT_CONFIG_ERROR agent_9_invalid_agent_key"))
 
     def test_failed_delivery_not_marked_seen(self):
         item = {"id": "story-1", "source": "test", "content": "This is a long enough test article for rewriting.", "link": ""}

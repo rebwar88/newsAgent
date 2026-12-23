@@ -31,6 +31,8 @@ def private_summary(value):
         r"INTAKE_COLLECTION_COUNTS \{.*\}",
         r"INTAKE_RELEVANCE_COUNTS \{.*\}",
         r"INTAKE_QUEUE_COUNTS \{.*\}",
+        r"PREPARATION_HELD \{[a-z_\": ,0-9{}]*\}",
+        r"AGENT_CONFIG_ERROR [a-z0-9_ ]{1,500}",
         r"Completed run\. Prepared \d+ articles for independent delivery\.",
         r"Telegram publication failed; keeping item for retry\.",
         r"Telegram publication failed; item retained for retry in \d+s\..*",
@@ -57,18 +59,17 @@ def has_delivery_failure(output):
         return True
     if "WordPress news sync failed safely" in output or "PayamNewsAggregator sync failed" in output:
         return True
-    for line in output.splitlines():
-        prefix = "DISTRIBUTION_PENDING "
-        if not line.startswith(prefix):
-            continue
-        try:
-            summary = __import__("json").loads(line[len(prefix):])
-        except (TypeError, ValueError):
-            continue
-        for destinations in summary.values():
-            if isinstance(destinations, dict) and any(destinations.get(status, 0) for status in ("retry", "uncertain", "manual_review")):
-                return True
-    return False
+    if "AGENT_CONFIG_ERROR " in output:
+        return True
+    # Judge this run by its own attempts. Older blocked stories stay visible in
+    # DISTRIBUTION_AGENT_FAILURES but must not mark every later run as failed.
+    delivered, unsent = set(), set()
+    for dest, outcome in re.findall(r"^DISTRIBUTION_RESULT (\w+) (\w+) ", output, re.M):
+        if outcome in ("uncertain", "manual_review"):
+            return True
+        (delivered if outcome == "delivered" else unsent).add(dest)
+    return bool(unsent - delivered)
+
 
 def main():
     started = datetime.now(timezone.utc)

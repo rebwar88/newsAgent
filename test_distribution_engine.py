@@ -175,6 +175,53 @@ class DistributionTests(unittest.TestCase):
         self.assertFalse(de.dispatch_one(self.state, "test-1", "telegram", sender, self.save))
         sender.assert_not_called()
 
+    def test_pna_retries_ambiguous_results_and_others_do_not(self):
+        self.add()
+        ambiguous = lambda *_: ("uncertain", "ConnectionError", 0)
+        de.drain_batch(self.state, {d: ambiguous for d in de.DESTINATIONS}, self.save, seconds=8)
+        targets = de.queue(self.state)["test-1"]["targets"]
+        self.assertEqual({d: t["status"] for d, t in targets.items()},
+                         {"telegram": "uncertain", "pna": "retry", "wordpress": "uncertain"})
+
+    def test_connection_loss_stops_the_pna_lane_until_later(self):
+        self.add()
+        self.add("test-2")
+        sender = Mock(return_value=("uncertain", "ConnectionError", 0))
+        de.drain_batch(self.state, {"pna": sender}, self.save, seconds=8)
+        sender.assert_called_once()
+        self.assertEqual(de.queue(self.state)["test-2"]["targets"]["pna"]["status"], "queued")
+
+    def test_recovery_releases_only_stuck_pna_stories(self):
+        job = self.add()
+        for target in job["targets"].values():
+            target.update(status="uncertain", attempts=1)
+        de.recover(self.state, self.save)
+        self.assertEqual({d: t["status"] for d, t in job["targets"].items()},
+                         {"telegram": "uncertain", "pna": "retry", "wordpress": "uncertain"})
+        self.assertEqual(len(de.eligible(self.state, "pna")), 1)
+
+    def test_priority_orders_the_queue_until_a_story_waited_long(self):
+        for ident, priority, age in (("health", 2, 10), ("news", 1, 5), ("government", 0, 1), ("old", 2, 50)):
+            de.enqueue(self.state, article(ident), prepared(), de.DESTINATIONS, self.save,
+                       now=NOW - timedelta(minutes=age), priority=priority)
+        self.assertEqual([i for i, _ in de.eligible(self.state, "telegram", NOW)],
+                         ["old", "government", "news", "health"])
+
+    def test_one_unsendable_story_does_not_stop_telegram(self):
+        self.add()
+        self.add("test-2", now=NOW + timedelta(milliseconds=1))
+        sender = Mock(side_effect=[("manual_review", "article_exceeds_two_messages", 0), ("delivered", "ok", 0)])
+        self.assertEqual(de.drain_batch(self.state, {"telegram": sender}, self.save, seconds=8), {"telegram": 1})
+
+    def test_only_an_unopened_connection_is_safe_to_repeat(self):
+        from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
+        job = self.add()
+        refused = dt.requests.ConnectionError(MaxRetryError(None, "/", NewConnectionError(None, "refused")))
+        dropped = dt.requests.ConnectionError(ProtocolError("Connection aborted."))
+        with patch.object(dt.requests, "post", side_effect=[refused, dropped]):
+            self.assertEqual(dt.send_json("wordpress", job, "https://example.org/x", "k")[0], "retry")
+            self.assertEqual(dt.send_json("wordpress", job, "https://example.org/x", "k")[0], "uncertain")
+
     def test_urgent_priority_and_receipts(self):
         self.add("ordinary")
         self.add("urgent", urgent=True, now=NOW + timedelta(seconds=1))

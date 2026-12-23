@@ -92,5 +92,14 @@ class SoraniQualityTests(unittest.TestCase):
         self.assertIsNotNone(sorani_quality.article_issue(GOOD_TITLE, english))
 
 
+class DeliveryLinkTests(unittest.TestCase):
+    def test_a_link_is_not_untranslated_text(self):
+        title = "کۆبوونەوەی ئەنجومەنی وەزیران"
+        body = "ئەنجومەنی وەزیران لە کۆبوونەوەیەکدا بڕیاری لەسەر چەند پرسێک دا."
+        link = " https://www.example.com/news/kurdistan/article/story"
+        self.assertIsNone(sorani_quality.delivery_issue(title, body + link))
+        self.assertIsNotNone(sorani_quality.delivery_issue(title, body + " this english sentence stays untranslated"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,110 @@
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock, patch
+
+import agent_config
+import distribution_engine as de
+import editorial
+import main
+
+SPORTS = {"key": "sports", "name": "وەرزشی", "relevance": "all", "priority": 1,
+          "destinations": ["pna", "telegram"],
+          "sources": [{"type": "rss", "url": "https://example.org/feed"},
+                      {"type": "telegram", "channel": "@sport_channel"},
+                      {"type": "website", "url": "https://www.example.org/", "pattern": r"^/news/\d+$"}]}
+
+
+def load(rows):
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "agents.json")
+        with open(path, "w", encoding="utf-8") as stream:
+            json.dump({"agents": rows}, stream)
+        return agent_config.load(path)
+
+
+class ConfigTests(unittest.TestCase):
+    def test_shipped_file_is_valid_and_keeps_health_in_pna(self):
+        agents, errors = agent_config.load()
+        self.assertEqual(errors, [])
+        for key in agent_config.BUILTIN:
+            expected = {"pna"} if key == "health" else set(de.DESTINATIONS)
+            self.assertEqual(set(agents[key]["destinations"]), expected, key)
+        self.assertEqual(len(agent_config.channels(agents["telegram"])), 15)
+
+    def test_new_agent_needs_only_a_config_entry(self):
+        agents, errors = load([SPORTS])
+        self.assertEqual(errors, [])
+        self.assertEqual([a["key"] for a in agent_config.custom_agents(agents)], ["sports"])
+        self.assertEqual(agent_config.channels(agents["sports"]), ["sport_channel"])
+        self.assertEqual(agent_config.websites(agents["sports"])[0]["host"], "example.org")
+
+    def test_a_bad_agent_is_skipped_and_the_others_continue(self):
+        for change in ({"key": "Bad Key"}, {"destinations": ["email"]}, {"destinations": []},
+                       {"priority": True}, {"relevance": "some"}, {"enabled": "yes"},
+                       {"sources": [{"type": "rss", "url": "http://example.org"}]},
+                       {"sources": [{"type": "website", "url": "https://example.org"}]}):
+            agents, errors = load([{**SPORTS, **change}])
+            self.assertEqual(len(errors), 1, change)
+            self.assertEqual(set(agents), set(agent_config.BUILTIN))
+        agents, errors = agent_config.load("/missing.json")
+        self.assertEqual(errors, ["file_unreadable"])
+        self.assertEqual(agents["health"]["destinations"], ("pna",))
+
+    def test_disabled_agent_is_not_collected(self):
+        self.assertEqual(agent_config.custom_agents(load([{**SPORTS, "enabled": False}])[0]), [])
+
+
+class PipelineTests(unittest.TestCase):
+    def run_agent(self, rows, agents):
+        store = Mock(state={}, seen=set())
+        empty = {name: Mock(return_value=[]) for name in (
+            "fetch_krg_finance", "fetch_telegram_public_channel", "fetch_rss_news", "fetch_direct_government",
+            "fetch_international_news", "fetch_kurdish_news", "fetch_facebook_via_apify", "fetch_government_news")}
+        with patch.multiple(main, PRIVATE_STORE=store, INDEPENDENT_DISTRIBUTION=True, PUBLISH_ENABLED=True,
+                            AGGREGATOR_SYNC_ONLY=False, AGENTS=agents, run_distribution=Mock(), **empty), \
+                patch.object(main, "collect_configured_agent", return_value=rows), \
+                patch.object(main.health_bridge, "receive", return_value=rows if "sports" not in agents else []), \
+                patch.dict(os.environ, {"HEALTH_BRIDGE_ENABLED": "true"}):
+            main.run_agent()
+        return store.state.get("distribution_outbox", {})
+
+    def item(self, **extra):
+        body = "یانەکە لە یاری کۆتاییدا سەرکەوتنێکی گەورەی بەدەست هێنا و پلەی یەکەمی مسۆگەر کرد. " * 3
+        return {"id": "one", "source": "x", "source_type": "website", "source_name": "x", "link": "https://example.org/1",
+                "title": "یانەکە پاڵەوانێتییەکەی بردەوە", "content": body,
+                "fetched_at": datetime.now(timezone.utc).isoformat(), **extra}
+
+    def test_configured_agent_reaches_its_destinations_with_its_identity(self):
+        job = self.run_agent([self.item()], load([SPORTS])[0])["one"]
+        self.assertEqual(job["article"]["agent_key"], "sports")
+        self.assertEqual({d: t["status"] for d, t in job["targets"].items()},
+                         {"pna": "queued", "telegram": "queued", "wordpress": "disabled"})
+
+    def test_health_goes_only_to_pna(self):
+        job = self.run_agent([self.item(health_inbox=True, agent_key="health", source_type="health")],
+                             agent_config.load()[0])["one"]
+        self.assertEqual({d: t["status"] for d, t in job["targets"].items()},
+                         {"pna": "queued", "telegram": "disabled", "wordpress": "disabled"})
+        self.assertEqual(job["priority"], 2)
+
+    def test_local_public_affairs_are_relevant_without_a_place_name(self):
+        for title in ("حکومەتی هەرێم مووچەی مانگی دوازدە دابەش دەکات", "پەرلەمان یاسای نوێی پەسەند کرد",
+                      "ئەنجومەنی وەزیران کۆبوونەوەی ئاسایی خۆی ئەنجام دا"):
+            self.assertTrue(editorial.assess_relevance(title, title)["regional_match"], title)
+        self.assertFalse(editorial.assess_relevance("یانەیەکی ئیسپانی یاریزانێکی کڕی", "")["regional_match"])
+
+    def test_new_feed_does_not_publish_its_archive(self):
+        def entry(number, age):
+            when = (datetime.now(timezone.utc) - age).strftime("%a, %d %b %Y %H:%M:%S +0000")
+            return f"<item><title>story {number}</title><link>https://example.org/{number}</link><pubDate>{when}</pubDate></item>"
+        xml = "<rss version='2.0'><channel>" + entry(1, timedelta(hours=1)) + entry(2, timedelta(days=9)) + "</channel></rss>"
+        with patch.object(main.requests, "get", return_value=Mock(content=xml.encode())):
+            rows = main.fetch_rss_news(set(), ["https://example.org/feed"])
+        self.assertEqual([r["title"] for r in rows], ["story 1"])
+
+
+if __name__ == "__main__":
+    unittest.main()

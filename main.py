@@ -22,6 +22,7 @@ from distribution_transports import send_json as send_distribution_json, agent_m
 from international_sources import fetch_international_news
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
+import agent_config
 from apify_facebook import fetch_facebook_via_apify
 from government_agent import fetch_government_news, fetch_direct_government, flag as government_flag, health as government_health
 from government_ocr import process_review_queue
@@ -55,32 +56,10 @@ PUBLISH_STATE_FILE = "publication_state.json"
 FACEBOOK_PUBLIC_POST_URLS = [u.strip() for u in os.getenv("FACEBOOK_PUBLIC_POST_URLS", "").split(",") if u.strip()]
 NORMAL_INTERVAL = timedelta(minutes=5)  # minimum interval between normal-news publications
 
-# لیستی فیدی ماڵپەڕەکان (RSS)
-RSS_FEEDS = [
-    # نموونە: لینکەکانی خۆت لێرە دابنێ
-    # "https://www.rudaw.net/sorani/rss",
-    # "https://nrttv.com/feed/",
-]
-
-# لیستی چەناڵە گشتییەکانی تێلیگرام (تەنها ناوی بەکارهێنەر/username بێ @)
-TELEGRAM_CHANNELS = [
-    "brakingnews24",
-    "ClashReport",
-    "Hengaw_kurdi",
-    "entekhab_ir",
-    "Khabar_Fouri",
-    "ajMubasher",
-    "SabrenNewss",
-    "AJarabic_Now",
-    "standar_kurd",
-    # Independent public publisher channels, not a bypass of website access controls.
-    "rudawdigital",
-    "nrttvofficial",
-    "avamediia",
-    "XendanWeb",
-    "payam_digital",
-    "basnewsmedia"
-]
+# Agents, their sources, destinations and priorities live in agents.json.
+AGENTS, AGENT_CONFIG_ERRORS = agent_config.load()
+RSS_FEEDS = agent_config.feeds(AGENTS["news_collection"])
+TELEGRAM_CHANNELS = agent_config.channels(AGENTS["telegram"])
 
 
 def tag_agent_items(items, agent_key):
@@ -369,13 +348,24 @@ def download_video(url):
         if res is not None:
             res.close()
 
-def fetch_rss_news(seen_ids):
+RSS_MAX_AGE = timedelta(hours=48)
+
+
+def fetch_rss_news(seen_ids, feeds=None):
     """هەواڵە نوێیەکان لە فیدی RSSی ماڵپەڕەکان کۆدەکاتەوە."""
     news_items = []
-    for feed_url in RSS_FEEDS:
+    for feed_url in RSS_FEEDS if feeds is None else feeds:
         try:
-            feed = feedparser.parse(feed_url)
-            for entry in feed.entries[:5]:
+            response = requests.get(feed_url, timeout=(4, 10),
+                                    headers={"User-Agent": "NewsAgent/1.0 (+public news link discovery; source attribution)"})
+            response.raise_for_status()
+            feed = feedparser.parse(response.content)
+            for entry in feed.entries[:20]:
+                # A newly added feed must not publish its archive as fresh news.
+                if entry.get("published_parsed"):
+                    published = datetime.fromtimestamp(calendar.timegm(entry["published_parsed"]), timezone.utc)
+                    if datetime.now(timezone.utc) - published > RSS_MAX_AGE:
+                        continue
                 link = entry.get("link", "")
                 title = entry.get("title", "")
                 summary = entry.get("summary", "") or entry.get("description", "")
@@ -400,6 +390,16 @@ def fetch_rss_news(seen_ids):
         except Exception as e:
             print(f"Error fetching RSS {feed_url}: {e}")
     return news_items
+
+def collect_configured_agent(agent, seen_ids):
+    """Collect every source of an agent that exists only in agents.json."""
+    rows = fetch_rss_news(seen_ids, agent_config.feeds(agent)) if agent_config.feeds(agent) else []
+    for channel in agent_config.channels(agent):
+        rows.extend(fetch_telegram_public_channel(channel, seen_ids))
+    if agent_config.websites(agent):
+        rows.extend(fetch_kurdish_news(seen_ids, agent_config.websites(agent)))
+    return rows
+
 
 def fetch_telegram_public_channel(channel_username, seen_ids):
     """پەیامە نوێیەکان لە ڕووکاری وێبی چەناڵی تێلیگرام وەردەگرێت بێ پێویستی بە ئەکاونت."""
@@ -1506,6 +1506,16 @@ def sync_pending_aggregator_news(state, new_items):
 
 
 
+MAX_TRANSLATION_FAILURES = 3
+TRANSLATION_HOLD = timedelta(minutes=15)
+
+
+def telegram_delivery_interval(count, urgent):
+    """Seconds between stories. A story may need three messages (photo and two
+    parts) and Telegram allows about 20 messages a minute in one chat."""
+    return 8 if urgent else 12
+
+
 def run_agent():
     if not PUBLISH_ENABLED and not AGGREGATOR_SYNC_ONLY:
         print("Safe mode: publication disabled until explicitly enabled.")
@@ -1540,34 +1550,51 @@ def run_agent():
         )
         new_items.extend(tagged)
 
+    if AGENT_CONFIG_ERRORS:
+        print("AGENT_CONFIG_ERROR " + " ".join(AGENT_CONFIG_ERRORS))
+    # Specialist agents first: when two agents share a source, the story keeps
+    # the specialist identity because the queue retains the first copy of an ID.
+    for agent in agent_config.custom_agents(AGENTS):
+        add_collected("agent_" + agent["key"], agent["key"], collect_configured_agent(agent, seen_ids))
     # Free direct sources run first; they do not need an Apify account.
-    add_collected("government_bridge", "government",
-                  government_bridge.receive(seen_ids, state.get("pending_items", [])))
-    if os.getenv("HEALTH_BRIDGE_ENABLED", "").lower() == "true":
+    if AGENTS["government"]["enabled"]:
+        add_collected("government_bridge", "government",
+                      government_bridge.receive(seen_ids, state.get("pending_items", [])))
+    if os.getenv("HEALTH_BRIDGE_ENABLED", "").lower() == "true" and AGENTS["health"]["enabled"]:
         add_collected("health_bridge", "health",
                       health_bridge.receive(seen_ids, state.get("pending_items", [])))
     else:
         collection_skips["health_bridge"] = "disabled"
         intake_diagnostics.record_collection([], "health_bridge", "health",
                                              collection_counts, source_counts)
-    add_collected("krg_finance", "finance", fetch_krg_finance(seen_ids))
-    add_collected("iraq_finance_telegram", "finance",
-                  mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
-    add_collected("direct_government", "government",
-                  fetch_direct_government(seen_ids, state, fetch_telegram_public_channel))
-    add_collected("rss", "news_collection", fetch_rss_news(seen_ids))
-    add_collected("international", "international",
-                  fetch_international_news(seen_ids, state=state))
-    add_collected("kurdish", "kurdish", fetch_kurdish_news(seen_ids))
-    for ch in TELEGRAM_CHANNELS:
-        add_collected("telegram_" + ch, "telegram",
-                      fetch_telegram_public_channel(ch, seen_ids))
+    if AGENTS["finance"]["enabled"]:
+        add_collected("krg_finance", "finance", fetch_krg_finance(seen_ids))
+    if AGENTS["finance"]["enabled"]:
+        add_collected("iraq_finance_telegram", "finance",
+                      mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
+    if AGENTS["government"]["enabled"]:
+        add_collected("direct_government", "government",
+                      fetch_direct_government(seen_ids, state, fetch_telegram_public_channel))
+    if AGENTS["news_collection"]["enabled"]:
+        add_collected("rss", "news_collection", fetch_rss_news(seen_ids))
+    if AGENTS["international"]["enabled"]:
+        add_collected("international", "international",
+                      fetch_international_news(seen_ids, state=state))
+    if AGENTS["kurdish"]["enabled"]:
+        add_collected("kurdish", "kurdish", fetch_kurdish_news(seen_ids))
+    if AGENTS["telegram"]["enabled"]:
+        for ch in TELEGRAM_CHANNELS:
+            add_collected("telegram_" + ch, "telegram",
+                          fetch_telegram_public_channel(ch, seen_ids))
     media_last = state.get("last_apify_at")
-    add_collected("facebook_apify", "facebook",
-                  fetch_facebook_via_apify(seen_ids, state))
+    if AGENTS["facebook"]["enabled"]:
+        add_collected("facebook_apify", "facebook",
+                      fetch_facebook_via_apify(seen_ids, state))
     # Keep at most one paid Actor invocation in each workflow. Government is
     # independently due; media failures never trigger a second-account fallback.
-    if state.get("last_apify_at") == media_last:
+    if not AGENTS["government"]["enabled"]:
+        collection_skips["government_apify"] = "agent_disabled"
+    elif state.get("last_apify_at") == media_last:
         def government_checkpoint():
             if PRIVATE_STORE is not None:
                 PRIVATE_STORE.durable_checkpoint()
@@ -1618,6 +1645,9 @@ def run_agent():
         elif candidate.get("health_inbox"):
             candidate["topics"] = ["health"]
             outcome = "accepted_health"
+        elif agent_config.for_item(AGENTS, candidate)["relevance"] == "all":
+            candidate["topics"] = sorted(set(candidate["topics"]) | {candidate["agent_key"]})
+            outcome = "accepted_agent_policy"
         elif assessment["regional_match"]:
             outcome = "accepted_regional_match"
         else:
@@ -1650,6 +1680,8 @@ def run_agent():
     processed_count = 0
     gemini_attempted = False
     attempted = set()
+    preparation = {}
+    translation_failures = 0
     prepare_limit = 60 if INDEPENDENT_DISTRIBUTION else MAX_POSTS_PER_RUN
     prepare_budget = 240
     while processed_count < prepare_limit and time.monotonic() - started < prepare_budget:
@@ -1715,7 +1747,7 @@ def run_agent():
             method = "source"
             if sorani_quality.delivery_issue(title, body):
                 method = "original_pending_translation"
-                if TRANSLATE_FALLBACK_ENABLED and not TRANSLATE_SERVICE_FAILED:
+                if TRANSLATE_FALLBACK_ENABLED and translation_failures < MAX_TRANSLATION_FAILURES:
                     parts = []
                     for chunk in _translation_chunks(body):
                         if time.monotonic() - started >= 200:
@@ -1729,6 +1761,10 @@ def run_agent():
                     if translated_title and parts and all(parts):
                         rewritten_text = {"title": translated_title, "body": "\n\n".join(parts)}
                         method = "translation"
+                    if TRANSLATE_SERVICE_FAILED:
+                        globals()["TRANSLATE_SERVICE_FAILED"] = False
+                        translation_failures += 1
+                        preparation["translation_service_failed"] = preparation.get("translation_service_failed", 0) + 1
         else:
             if not rewritten_text and not gemini_attempted and gemini_slot_available(state, now):
                 track_article(item, state, "waiting_gemini", "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini", "gemini")
@@ -1790,6 +1826,13 @@ def run_agent():
         issue = sorani_quality.delivery_issue(rewritten_text.get("title"), rewritten_text.get("body"), method)
         if issue:
             track_article(item, state, "translation_pending", issue)
+            reason = "held_" + re.sub(r"[^a-z]+", "_", issue.lower()).strip("_")
+            preparation[reason] = preparation.get(reason, 0) + 1
+            if method == "translation":
+                # The same text fails the same check: let other stories use the budget first.
+                item["translation_holds"] = item.get("translation_holds", 0) + 1
+                item["progress"]["eligible_at"] = (
+                    now + min(item["translation_holds"], 4) * TRANSLATION_HOLD).isoformat()
             print("TRANSLATION_HELD", item["id"], issue)
             save_publication_state(state)
             continue
@@ -1807,7 +1850,8 @@ def run_agent():
         item["prepared_method"] = method or "unknown"
         track_article(item, state, "ready", "دەق ئامادەی ناردنە")
         if INDEPENDENT_DISTRIBUTION:
-            destinations = ("pna",) if AGGREGATOR_SYNC_ONLY or method == "original_pending_translation" or item.get("health_inbox") else distribution.DESTINATIONS
+            route = agent_config.for_item(AGENTS, item)
+            destinations = ("pna",) if AGGREGATOR_SYNC_ONLY else route["destinations"]
             def commit_prepared():
                 # Stage the prepared job, seen ID and fingerprints together.
                 # The batch claim persists all of them before external delivery.
@@ -1825,7 +1869,7 @@ def run_agent():
                 turns[source_key(item)] = max(turns.values(), default=0) + 1
                 PRIVATE_STORE.checkpoint()
             if not distribution.enqueue(state, item, rewritten_text, destinations, commit_prepared,
-                                        urgent=is_breaking(item)):
+                                        urgent=is_breaking(item), priority=route["priority"]):
                 seen_ids.add(item["id"])
                 pending.remove(item)
                 PRIVATE_STORE.checkpoint()
@@ -1905,6 +1949,7 @@ def run_agent():
     save_publication_state(state)
     if INDEPENDENT_DISTRIBUTION:
         run_distribution(state, seen_ids, seconds=max(10, min(90, 430 - (time.monotonic() - started))))
+        print("PREPARATION_HELD " + json.dumps(preparation, sort_keys=True))
         print(f"Completed run. Prepared {processed_count} articles for independent delivery.")
     else:
         print(f"Completed run. Processed {processed_count} articles.")
@@ -1947,7 +1992,7 @@ def run_distribution(state, seen_ids, seconds=60, max_per_destination=None):
     limits = max_per_destination if max_per_destination is not None else {"telegram": 15, "pna": 25, "wordpress": 25}
     counts = distribution.drain_batch(state, senders, PRIVATE_STORE.durable_checkpoint,
                                 max_per_destination=limits, seconds=seconds,
-                                telegram_interval=lambda count, urgent: 8 if urgent else (300 if count <= 1 else max(8, min(120, 600 / count))))
+                                telegram_interval=telegram_delivery_interval)
     distribution.compact(state, PRIVATE_STORE.checkpoint, seen_ids)
     print("DISTRIBUTION_COUNTS", json.dumps(counts, sort_keys=True))
     print("DISTRIBUTION_PENDING", json.dumps(distribution.summaries(state), sort_keys=True))
