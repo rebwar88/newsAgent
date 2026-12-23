@@ -381,7 +381,9 @@ def fetch_rss_news(seen_ids, feeds=None):
                         "source_type": "website",
                         "source_published_at": datetime.fromtimestamp(calendar.timegm(entry["published_parsed"]), timezone.utc).isoformat() if entry.get("published_parsed") else None,
                         "fetched_at": datetime.now(timezone.utc).isoformat(),
-                        "source_name": feed.feed.get("title") or urlparse(link or feed_url).hostname,
+                        # "Publisher | slogan" is a common feed title; credit the publisher.
+                        "source_name": (feed.feed.get("title") or "").split("|")[0].strip()
+                        or urlparse(link or feed_url).hostname,
                         "title": title,
                         "content": clean_text or title,
                         "link": link,
