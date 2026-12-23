@@ -35,6 +35,9 @@ jobs:
     uses: ./.github/workflows/government_standalone.yml
     secrets: inherit
   run-news-bot:
+    # Pause automatic push/schedule runs for a controlled state cutover.
+    # workflow_dispatch remains available for the one explicitly controlled bootstrap.
+    if: github.event_name == 'workflow_dispatch' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
