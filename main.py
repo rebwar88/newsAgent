@@ -1897,6 +1897,7 @@ def run_distribution(state, seen_ids, seconds=60, max_per_destination=None):
     print("DISTRIBUTION_PENDING", json.dumps(distribution.summaries(state), sort_keys=True))
     print("DISTRIBUTION_AGENT_DELIVERED", json.dumps(distribution.agent_delivery_totals(state), sort_keys=True))
     print("DISTRIBUTION_AGENT_PENDING", json.dumps(distribution.agent_pending_summaries(state), sort_keys=True))
+    print("DISTRIBUTION_AGENT_FAILURES", json.dumps(distribution.agent_failure_summaries(state), sort_keys=True))
 
 
 def main():

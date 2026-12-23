@@ -60,6 +60,21 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(len(self.saves), 3)  # enqueue, claim, outcomes
         self.assertEqual(de.summaries(self.state)["telegram"], {"uncertain": 1})
 
+    def test_failure_reason_summary_is_grouped_by_agent_and_destination(self):
+        item = article("failed-1")
+        item["agent_key"] = "health"
+        de.enqueue(self.state, item, prepared(), ("pna", "wordpress"), self.save, now=NOW)
+        job = de.queue(self.state)["failed-1"]
+        job["targets"]["pna"].update(status="uncertain", reason="http_422_items_0_agent_key")
+        job["targets"]["wordpress"].update(status="retry", reason="rate_limited")
+        self.assertEqual(
+            de.agent_failure_summaries(self.state),
+            {"health": {
+                "pna": {"uncertain": {"http_422_items_0_agent_key": 1}},
+                "wordpress": {"retry": {"rate_limited": 1}},
+            }},
+        )
+
     def test_per_agent_delivery_totals_survive_outbox_compaction(self):
         item = article("health-1")
         item["agent_key"] = "health"

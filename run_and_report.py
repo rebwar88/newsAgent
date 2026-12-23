@@ -41,6 +41,7 @@ def private_summary(value):
         r"DISTRIBUTION_PENDING \{[A-Za-z0-9_\" :,{}]+\}",
         r"DISTRIBUTION_RESULT (?:telegram|pna|wordpress) (?:delivered|retry|uncertain|manual_review) agent=[a-z0-9_-]{1,40} reason=[A-Za-z0-9_.-]{1,100}",
         r"DISTRIBUTION_AGENT_(?:DELIVERED|PENDING) \{.*\}",
+        r"DISTRIBUTION_AGENT_FAILURES \{.*\}",
     )
     return "\n".join(line for line in value.splitlines()
                      if any(re.fullmatch(pattern, line) for pattern in patterns)) + "\n"

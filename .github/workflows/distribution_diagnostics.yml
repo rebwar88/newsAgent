@@ -1,0 +1,29 @@
+name: Read-only Distribution Diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-encrypted-outbox:
+    name: Inspect encrypted outbox without sending
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install encrypted-state dependency
+        run: pip install -r requirements-json.txt
+
+      - name: Read encrypted outbox (read-only)
+        env:
+          NEWSAGENT_JSON_KEY: ${{ secrets.NEWSAGENT_JSON_KEY }}
+        run: python distribution_report.py
