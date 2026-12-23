@@ -26,11 +26,12 @@ def load(rows):
 
 
 class ConfigTests(unittest.TestCase):
-    def test_shipped_file_is_valid_and_sends_every_agent_everywhere(self):
+    def test_shipped_file_is_valid_and_keeps_health_in_pna(self):
         agents, errors = agent_config.load()
         self.assertEqual(errors, [])
         for key in agent_config.BUILTIN:
-            self.assertEqual(set(agents[key]["destinations"]), set(de.DESTINATIONS), key)
+            expected = {"pna"} if key == "health" else set(de.DESTINATIONS)
+            self.assertEqual(set(agents[key]["destinations"]), expected, key)
         self.assertEqual(len(agent_config.channels(agents["telegram"])), 15)
 
     def test_new_agent_needs_only_a_config_entry(self):
@@ -48,7 +49,9 @@ class ConfigTests(unittest.TestCase):
             agents, errors = load([{**SPORTS, **change}])
             self.assertEqual(len(errors), 1, change)
             self.assertEqual(set(agents), set(agent_config.BUILTIN))
-        self.assertEqual(agent_config.load("/missing.json")[1], ["file_unreadable"])
+        agents, errors = agent_config.load("/missing.json")
+        self.assertEqual(errors, ["file_unreadable"])
+        self.assertEqual(agents["health"]["destinations"], ("pna",))
 
     def test_disabled_agent_is_not_collected(self):
         self.assertEqual(agent_config.custom_agents(load([{**SPORTS, "enabled": False}])[0]), [])
@@ -80,10 +83,11 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual({d: t["status"] for d, t in job["targets"].items()},
                          {"pna": "queued", "telegram": "queued", "wordpress": "disabled"})
 
-    def test_health_goes_to_all_three_destinations(self):
+    def test_health_goes_only_to_pna(self):
         job = self.run_agent([self.item(health_inbox=True, agent_key="health", source_type="health")],
                              agent_config.load()[0])["one"]
-        self.assertEqual({t["status"] for t in job["targets"].values()}, {"queued"})
+        self.assertEqual({d: t["status"] for d, t in job["targets"].items()},
+                         {"pna": "queued", "telegram": "disabled", "wordpress": "disabled"})
         self.assertEqual(job["priority"], 2)
 
     def test_local_public_affairs_are_relevant_without_a_place_name(self):

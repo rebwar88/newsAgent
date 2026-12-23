@@ -17,6 +17,8 @@ CHANNEL = re.compile(r"[A-Za-z][A-Za-z0-9_]{3,31}")
 # These agents have their own collector code; agents.json controls their routing.
 BUILTIN = ("government", "health", "finance", "news_collection", "international",
            "kurdish", "telegram", "facebook")
+# Health news is for the PNA health group only, even if agents.json is unreadable.
+BUILTIN_DEFAULTS = {"health": {"destinations": ["pna"], "priority": 2}}
 RELEVANCE = ("regional", "all")
 DEFAULT_PRIORITY = 1
 
@@ -101,7 +103,7 @@ def load(path=CONFIG_FILE):
         except ConfigError as exc:
             errors.append(f"agent_{index + 1}_" + re.sub(r"[^a-z0-9]+", "_", str(exc).lower()).strip("_"))
     for key in BUILTIN:
-        agents.setdefault(key, parse_agent({"key": key}))
+        agents.setdefault(key, parse_agent({"key": key, **BUILTIN_DEFAULTS.get(key, {})}))
     return agents, errors
 
 
