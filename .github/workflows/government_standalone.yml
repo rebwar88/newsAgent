@@ -88,7 +88,7 @@ jobs:
     if: >-
       always() && !cancelled() && github.ref == 'refs/heads/main' && vars.GOVERNMENT_STANDALONE_ENABLED == 'true' &&
       (inputs.operation == 'collect' || github.event_name == 'schedule' || github.event_name == 'push' || inputs.operation == 'direct') &&
-      (github.event_name != 'schedule' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true')
+      (github.event_name == 'workflow_dispatch' || vars.NEWSAGENT_SCHEDULE_PAUSED != 'true')
     concurrency:
       group: government-only-intake
       cancel-in-progress: false
