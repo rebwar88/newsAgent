@@ -27,11 +27,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Compile changed modules
-        run: python -m py_compile main.py test_reliability.py
+        run: python -m py_compile main.py run_and_report.py test_reliability.py
       - name: Run queue starvation regressions
         run: |
           python -m unittest \
             test_reliability.ReliabilityTests.test_failed_delivery_is_backed_off_without_blocking_other_items \
             test_reliability.ReliabilityTests.test_delivery_retry_backoff_grows_and_is_bounded \
             test_reliability.ReliabilityTests.test_expired_delivery_backoff_makes_item_eligible_again \
-            test_reliability.ReliabilityTests.test_failed_delivery_not_marked_seen -v
+            test_reliability.ReliabilityTests.test_failed_delivery_not_marked_seen \
+            test_reliability.ReliabilityTests.test_delivery_failure_is_detected_for_legacy_telegram \
+            test_reliability.ReliabilityTests.test_delivery_failure_is_detected_for_independent_destinations -v
