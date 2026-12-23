@@ -78,6 +78,28 @@ def validate_state(state, seen):
         raise CheckpointError("Invalid distribution queue")
 
 
+LEGACY_GOVERNMENT_QUEUES = ("pending_items", "dashboard_sync_pending", "aggregator_sync_pending")
+
+
+def decrypt_legacy_government_row(row, queue_name, fernet):
+    """Restore one government_bridge envelope without changing its queue or identity."""
+    if not isinstance(row, dict) or "government_sealed" not in row:
+        return row
+    token = row.get("government_sealed")
+    if not isinstance(token, str) or not token:
+        raise CheckpointError("Invalid sealed government queue envelope")
+    try:
+        raw = fernet.decrypt(token.encode("ascii"))
+        envelope = json.loads(raw.decode("utf-8"))
+    except (InvalidToken, ValueError, TypeError, UnicodeError):
+        raise CheckpointError("Cannot authenticate legacy government queue item") from None
+    item = envelope.get("item") if isinstance(envelope, dict) else None
+    if (not isinstance(envelope, dict) or envelope.get("queue") != queue_name or
+            not isinstance(item, dict) or item.get("id") != row.get("id")):
+        raise CheckpointError("Legacy government queue envelope integrity mismatch")
+    return item
+
+
 def legacy_snapshot(root):
     try:
         state = json.loads((root / "publication_state.json").read_text(encoding="utf-8"))
@@ -85,13 +107,38 @@ def legacy_snapshot(root):
     except (OSError, ValueError):
         raise CheckpointError("Legacy JSON files are missing or corrupt") from None
     validate_state(state, seen)
+
+    # government_bridge protects public-branch queue rows with a separate
+    # Fernet key. During migration, decrypt only those authenticated envelopes
+    # in memory, verify their queue + item ID, then place the original item in
+    # the encrypted private checkpoint. Never print or rewrite the legacy files.
+    sealed_present = any(
+        isinstance(row, dict) and "government_sealed" in row
+        for name in LEGACY_GOVERNMENT_QUEUES
+        for row in state.get(name, [])
+    )
+    if sealed_present:
+        government_key = os.getenv("GOVERNMENT_STATE_KEY", "")
+        if not government_key:
+            raise CheckpointError("GOVERNMENT_STATE_KEY required for sealed legacy government items")
+        try:
+            government_fernet = Fernet(government_key.encode("ascii"))
+        except (ValueError, TypeError, UnicodeError):
+            raise CheckpointError("Invalid GOVERNMENT_STATE_KEY") from None
+        for name in LEGACY_GOVERNMENT_QUEUES:
+            rows = state.get(name, [])
+            if not isinstance(rows, list):
+                raise CheckpointError("Invalid legacy government queue")
+            state[name] = [decrypt_legacy_government_row(row, name, government_fernet) for row in rows]
+
+    validate_state(state, seen)
     if state.get("aggregator_sync_pending") or state.get("dashboard_sync_pending"):
         raise CheckpointError("Reconcile legacy destination outboxes before migration")
     for item in state.get("pending_items", []):
         if not isinstance(item, dict):
             raise CheckpointError("Invalid legacy pending article")
         if item.get("government_sealed"):
-            raise CheckpointError("Drain protected government items before migration")
+            raise CheckpointError("Unrecognized sealed government item; refusing migration")
         if item.get("telegram_delivery") or item.get("telegram_media_sent") or (item.get("progress") or {}).get("stage") in (
             "sending", "published", "delivery_failed", "sending_to_aggregator", "aggregator_queued"
         ):

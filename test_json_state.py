@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 import json_state as js
@@ -97,6 +98,52 @@ class GitJsonStateTests(unittest.TestCase):
         self.assertEqual(self.remote_git("rev-parse", js.STATE_REF).decode().strip(), current)
         with self.assertRaises(js.CheckpointError):
             first.checkpoint()
+
+    def test_legacy_government_envelopes_are_decrypted_and_preserved(self):
+        government_key = Fernet.generate_key()
+        original = {
+            "id": "gov-1", "government_inbox": True,
+            "title": "Government statement", "content": "Verified source text",
+        }
+        envelope = json.dumps(
+            {"queue": "pending_items", "item": original}, ensure_ascii=False
+        ).encode("utf-8")
+        sealed = {
+            "id": "gov-1",
+            "government_sealed": Fernet(government_key).encrypt(envelope).decode("ascii"),
+        }
+        legacy = {"pending_items": [sealed, {"id": "ordinary", "content": "normal"}]}
+        (self.repo / "publication_state.json").write_text(json.dumps(legacy), encoding="utf-8")
+        with patch.dict(os.environ, {"GOVERNMENT_STATE_KEY": government_key.decode("ascii")}):
+            store = self.open(True)
+        self.assertEqual(store.state["pending_items"][0], original)
+        self.assertEqual(store.state["pending_items"][1]["id"], "ordinary")
+        self.assertFalse(any("government_sealed" in row for row in store.state["pending_items"]))
+        store.release()
+        encrypted = self.remote_git("show", js.STATE_REF + ":state.enc")
+        self.assertNotIn(b"Verified source text", encrypted)
+
+    def test_wrong_government_key_blocks_legacy_migration(self):
+        government_key = Fernet.generate_key()
+        original = {"id": "gov-2", "government_inbox": True, "content": "private"}
+        envelope = json.dumps(
+            {"queue": "pending_items", "item": original}, ensure_ascii=False
+        ).encode("utf-8")
+        sealed = {
+            "id": "gov-2",
+            "government_sealed": Fernet(government_key).encrypt(envelope).decode("ascii"),
+        }
+        (self.repo / "publication_state.json").write_text(
+            json.dumps({"pending_items": [sealed]}), encoding="utf-8"
+        )
+        with patch.dict(os.environ, {"GOVERNMENT_STATE_KEY": Fernet.generate_key().decode("ascii")}):
+            with self.assertRaises(js.CheckpointError):
+                self.open(True)
+        result = subprocess.run(
+            ["git", "--git-dir", str(self.remote), "show-ref", "--verify", js.STATE_REF],
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
 
     def test_legacy_inflight_migration_blocked(self):
         (self.repo / "publication_state.json").write_text(json.dumps({"pending_items": [{"id": "old", "progress": {"stage": "delivery_failed"}}]}))
