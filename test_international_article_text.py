@@ -147,6 +147,7 @@ class ArticleEvidenceTests(unittest.TestCase):
             "title": "Iran war may trigger regional security negotiations this week",
             "link": "https://www.middleeasteye.net/news/iran-security",
             "summary": "This short RSS snippet does not contain the article's complete reporting.",
+            "published_parsed": datetime.now(timezone.utc).timetuple(),
         }
         candidate = intl._item(fake, spec, datetime.now(timezone.utc))
         self.assertIsNotNone(candidate)
