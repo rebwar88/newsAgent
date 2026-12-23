@@ -872,6 +872,11 @@ def publication_credit(item):
     return label + "\nکاتی سەرچاوە بەردەست نییە"
 
 
+def telegram_text_length(value):
+    """Count UTF-16 code units, matching Telegram's text-length accounting."""
+    return len(str(value).encode("utf-16-le")) // 2
+
+
 def split_long_telegram_article(title, body, source_label="", limit=4000):
     """Split a long report into as many complete Telegram texts as required.
 
@@ -898,17 +903,17 @@ def split_long_telegram_article(title, body, source_label="", limit=4000):
         # Prefer to finish the whole remainder in this part when it fits,
         # including attribution. Otherwise find the largest safe body slice.
         remaining = body[offset:]
-        if len(prefix) + len(html.escape(remaining)) + len(attribution) <= limit:
+        if telegram_text_length(prefix + html.escape(remaining) + attribution) <= limit:
             parts.append(prefix + html.escape(remaining))
             offset = len(body)
             break
 
         # Reserve room for the source credit in case this becomes the final part.
-        available = limit - len(prefix) - len(attribution)
+        available = limit - telegram_text_length(prefix) - telegram_text_length(attribution)
         low, high = 1, len(remaining)
         while low < high:
             middle = (low + high + 1) // 2
-            if len(html.escape(remaining[:middle])) <= available:
+            if telegram_text_length(html.escape(remaining[:middle])) <= available:
                 low = middle
             else:
                 high = middle - 1
@@ -924,7 +929,7 @@ def split_long_telegram_article(title, body, source_label="", limit=4000):
             for found in (before, after):
                 if found >= 0:
                     boundary = found + len(delimiter)
-                    if 1 <= boundary <= cut and len(html.escape(remaining[:boundary])) <= available:
+                    if 1 <= boundary <= cut and telegram_text_length(html.escape(remaining[:boundary])) <= available:
                         candidates.append(boundary)
             if candidates:
                 cut = min(candidates, key=lambda value: abs(value - cut))
@@ -939,7 +944,7 @@ def split_long_telegram_article(title, body, source_label="", limit=4000):
     if not parts:
         return None
     parts[-1] += attribution
-    if len(parts) < 2 or any(len(part) > limit for part in parts):
+    if len(parts) < 2 or any(telegram_text_length(part) > limit for part in parts):
         return None
     # The source credit is appended only after the final part is determined.
     return tuple(parts)
@@ -984,7 +989,7 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
         payload = {"chat_id": TELEGRAM_CHAT_ID, "text": html.escape(body) + attribution,
                    "parse_mode": "HTML", "disable_web_page_preview": True}
         return post("sendMessage", payload) == "ok"
-    if len(full_text) > 4000:
+    if telegram_text_length(full_text) > 4000:
         # Long news is split into as many complete Telegram messages as
         # required. Other destinations receive the original unsplit report.
         # Do not send media in this branch: a caption would create an extra
