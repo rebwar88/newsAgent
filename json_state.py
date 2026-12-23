@@ -95,8 +95,7 @@ def decrypt_legacy_government_row(row, queue_name, fernet):
         raise CheckpointError("Cannot authenticate legacy government queue item") from None
     item = envelope.get("item") if isinstance(envelope, dict) else None
     if (not isinstance(envelope, dict) or envelope.get("queue") != queue_name or
-            not isinstance(item, dict) or item.get("id") != row.get("id") or
-            item.get("government_inbox") is not True):
+            not isinstance(item, dict) or item.get("id") != row.get("id")):
         raise CheckpointError("Legacy government queue envelope integrity mismatch")
     return item
 
