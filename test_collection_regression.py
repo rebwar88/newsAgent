@@ -34,7 +34,7 @@ class IntakeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(metrics["sources"]["international:website:unknown"]["rejected_no_regional_match"], 1)
         self.assertNotIn("PRIVATE", repr(metrics))
         self.assertNotIn("example.org", repr(metrics))
-        self.assertIn("unknown", metrics["sources"])
+        self.assertIn("international:website:unknown", metrics["sources"])
 
 
 class RelevanceTests(unittest.TestCase):
