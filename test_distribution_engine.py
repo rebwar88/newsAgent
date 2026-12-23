@@ -222,6 +222,22 @@ class DistributionTests(unittest.TestCase):
         store.state = {}
         store.seen = set()
         checked = prepared()
+        deliveries = []
+
+        def drain_with_test_senders(state, seen_ids, seconds=60, max_per_destination=None):
+            senders = {
+                dest: (lambda job, progress, route=dest:
+                       (deliveries.append((route, job["article"]["id"])) or "delivered",
+                        "mock_ack", 0))
+                for dest in de.DESTINATIONS
+            }
+            counts = de.drain_batch(
+                state, senders, store.durable_checkpoint,
+                max_per_destination=max_per_destination or 10, seconds=seconds,
+            )
+            de.compact(state, store.durable_checkpoint, seen_ids)
+            return counts
+
         with patch.multiple(main, PRIVATE_STORE=store, INDEPENDENT_DISTRIBUTION=True,
                             PUBLISH_ENABLED=True, AGGREGATOR_SYNC_ONLY=False, TELEGRAM_CHANNELS=[]), \
                 patch.object(main, "fetch_krg_finance", return_value=[]), \
@@ -236,12 +252,12 @@ class DistributionTests(unittest.TestCase):
                 patch.object(main.editorial, "assess_relevance", return_value={"regional_match": True, "topics": ["iraq"]}), \
                 patch.object(main.editorial, "find_duplicate", return_value=None), \
                 patch.object(main.editorial, "remember"), \
-                patch.object(main, "run_distribution") as drain, \
+                patch.object(main, "run_distribution", side_effect=drain_with_test_senders) as drain, \
                 patch.object(main, "send_to_telegram") as telegram, \
                 patch.object(main, "send_news_to_dashboard") as wordpress, \
                 patch.object(main, "sync_pending_aggregator_news") as pna:
-            # This test exercises the AI-prepared distribution path, not
-            # the production source-only translation fallback.
+            # Exercise collection -> preparation -> durable outbox -> all three
+            # independent delivery lanes, with network senders replaced by ACK stubs.
             with patch.dict(os.environ, {"NEWS_TRANSLATION_ONLY": "false"}):
                 main.run_agent()
             self.assertEqual(drain.call_count, 2)
@@ -250,10 +266,11 @@ class DistributionTests(unittest.TestCase):
             pna.assert_not_called()
         self.assertEqual(store.state["pending_items"], [])
         self.assertEqual(store.seen, {"test-1"})
-        job = de.queue(store.state)["test-1"]
-        self.assertEqual(job["prepared"], checked)
-        self.assertEqual({k: v["status"] for k, v in job["targets"].items()},
-                         {"telegram": "queued", "pna": "queued", "wordpress": "queued"})
+        self.assertEqual(set(deliveries), {(dest, "test-1") for dest in de.DESTINATIONS})
+        self.assertEqual(store.state["distribution_outbox"], {})
+        receipt = store.state["distribution_receipts"][-1]
+        self.assertEqual({k: v["status"] for k, v in receipt["targets"].items()},
+                         {dest: "delivered" for dest in de.DESTINATIONS})
 
     def test_private_mode_no_json_key_fails_closed(self):
         with patch.multiple(main, PUBLISH_ENABLED=True, AGGREGATOR_SYNC_ONLY=False, INDEPENDENT_DISTRIBUTION=True), patch.dict(os.environ, {"NEWSAGENT_JSON_KEY": ""}), patch.object(main, "run_agent") as run:
