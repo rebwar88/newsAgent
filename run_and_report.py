@@ -40,6 +40,25 @@ def private_summary(value):
                      if any(re.fullmatch(pattern, line) for pattern in patterns)) + "\n"
 
 
+def has_delivery_failure(output):
+    """Treat explicit destination failures as a failed workflow, without losing queued work."""
+    if "Telegram publication failed; keeping item for retry." in output:
+        return True
+    if "WordPress news sync failed safely" in output or "PayamNewsAggregator sync failed" in output:
+        return True
+    for line in output.splitlines():
+        prefix = "DISTRIBUTION_PENDING "
+        if not line.startswith(prefix):
+            continue
+        try:
+            summary = __import__("json").loads(line[len(prefix):])
+        except (TypeError, ValueError):
+            continue
+        for destinations in summary.values():
+            if isinstance(destinations, dict) and any(destinations.get(status, 0) for status in ("retry", "uncertain", "manual_review")):
+                return True
+    return False
+
 def main():
     started = datetime.now(timezone.utc)
     result = subprocess.run([sys.executable, "-u", "main.py"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -47,13 +66,17 @@ def main():
     body = redact(result.stdout)
     if os.getenv("INDEPENDENT_DISTRIBUTION_ENABLED", "false").lower() == "true":
         body = private_summary(body)
+    exit_code = result.returncode
+    if exit_code == 0 and has_delivery_failure(body):
+        exit_code = 1
+        body += "Operational delivery failure detected; failed destinations remain queued for retry.\n"
     print(body, end="", flush=True)
     run_url = os.getenv("GITHUB_SERVER_URL", "https://github.com") + "/" + os.getenv("GITHUB_REPOSITORY", "rebwar88/newsAgent") + "/actions/runs/" + os.getenv("GITHUB_RUN_ID", "")
     header = (
         "NewsAgent full execution log\n"
         f"Started UTC: {started.isoformat()}\n"
         f"Finished UTC: {finished.isoformat()}\n"
-        f"Exit code: {result.returncode}\n"
+        f"Exit code: {exit_code}\n"
         f"Workflow: {run_url}\n"
         "----------------------------------------\n"
     )
@@ -65,7 +88,7 @@ def main():
     chat = os.getenv("TELEGRAM_LOG_CHAT_ID")
     if token and chat:
         endpoint = f"https://api.telegram.org/bot{token}/sendDocument"
-        caption = ("❌ NewsAgent failed" if result.returncode else "📋 NewsAgent execution log") + "\n" + run_url
+        caption = ("❌ NewsAgent failed" if exit_code else "📋 NewsAgent execution log") + "\n" + run_url
         try:
             with open("newsagent_run.log", "rb") as f:
                 response = requests.post(endpoint, data={"chat_id": chat, "caption": caption[:1024]}, files={"document": ("newsagent_run.log", f, "text/plain")}, timeout=30)
@@ -77,7 +100,7 @@ def main():
             print(f"Log delivery transport failed: {type(exc).__name__}")
     else:
         print("Telegram group logs not configured: add TELEGRAM_LOG_CHAT_ID as GitHub Actions secret.")
-    return result.returncode
+    return exit_code
 
 
 if __name__ == "__main__":
