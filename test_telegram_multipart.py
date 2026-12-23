@@ -20,9 +20,9 @@ class TelegramMultipartTests(unittest.TestCase):
 
         recovered = []
         for part in parts:
-            text = re.sub(r"^<b>.*?</b>\\n\\n", "", part, count=1, flags=re.DOTALL)
+            text = re.sub(r"^<b>.*?</b>\n\n", "", part, count=1, flags=re.DOTALL)
             if part is parts[-1] and source:
-                text = text[:-len("\\n\\n" + html.escape(source))]
+                text = text[:-len("\n\n" + html.escape(source))]
             recovered.append(html.unescape(text))
         self.assertEqual("".join(recovered), body)
 
@@ -34,9 +34,9 @@ class TelegramMultipartTests(unittest.TestCase):
         self.assertTrue(all(len(part) <= 4000 for part in parts))
         recovered = []
         for part in parts:
-            text = re.sub(r"^<b>.*?</b>\\n\\n", "", part, count=1, flags=re.DOTALL)
+            text = re.sub(r"^<b>.*?</b>\n\n", "", part, count=1, flags=re.DOTALL)
             if part is parts[-1]:
-                text = text[:-len("\\n\\nسەرچاوە")]
+                text = text[:-len("\n\nسەرچاوە")]
             recovered.append(html.unescape(text))
         self.assertEqual("".join(recovered), body)
 
