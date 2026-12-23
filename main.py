@@ -885,7 +885,7 @@ def split_long_telegram_article(title, body, source_label="", limit=4000):
         return None
 
     title_html = html.escape(title)
-    attribution = "\\n\\n" + html.escape(source_label) if source_label else ""
+    attribution = "\n\n" + html.escape(source_label) if source_label else ""
     parts = []
     offset = 0
 
@@ -893,7 +893,7 @@ def split_long_telegram_article(title, body, source_label="", limit=4000):
         part_number = len(parts) + 1
         label = "یەکەم" if part_number == 1 else str(part_number)
         heading = f"{title_html} — بەشی {label}" if title else f"بەشی {label}"
-        prefix = f"<b>{heading}</b>\\n\\n"
+        prefix = f"<b>{heading}</b>\n\n"
 
         # Prefer to finish the whole remainder in this part when it fits,
         # including attribution. Otherwise find the largest safe body slice.
@@ -917,7 +917,7 @@ def split_long_telegram_article(title, body, source_label="", limit=4000):
             return None
 
         # Move to a nearby natural boundary without exceeding the limit.
-        for delimiter in ("\\n\\n", "\\n", "؟ ", ". ", "؛ ", "، ", " "):
+        for delimiter in ("\n\n", "\n", "؟ ", ". ", "؛ ", "، ", " "):
             candidates = []
             before = remaining.rfind(delimiter, max(0, cut - 450), cut)
             after = remaining.find(delimiter, cut, min(len(remaining), cut + 450))
