@@ -29,6 +29,10 @@ def private_summary(value):
         r"Dropped \d+ stale or blocked articles from the queue\.",
         r"Collection relevance: \d+/\d+ candidates accepted\.",
         r"Completed run\. Prepared \d+ articles for independent delivery\.",
+        r"Telegram publication failed; keeping item for retry\.",
+        r"Telegram publication failed; item retained for retry in \d+s\..*",
+        r"WordPress news sync failed safely \([A-Za-z_][A-Za-z0-9_]*\); queueing retry\.",
+        r"PayamNewsAggregator sync failed(?: safely)?(?: \([A-Za-z_][A-Za-z0-9_]*\))?",
         r"Encrypted JSON checkpoint ready\.",
         r'GOVERNMENT_OCR (?:unavailable|[A-Za-z0-9_ .,:{}"+\-]+)',
         r'GOVERNMENT_APIFY_HEALTH [A-Za-z0-9_~ .,:{}"+\-]+',
@@ -42,7 +46,8 @@ def private_summary(value):
 
 def has_delivery_failure(output):
     """Treat explicit destination failures as a failed workflow, without losing queued work."""
-    if "Telegram publication failed; keeping item for retry." in output:
+    if ("Telegram publication failed; keeping item for retry." in output or
+            "Telegram publication failed; item retained for retry in " in output):
         return True
     if "WordPress news sync failed safely" in output or "PayamNewsAggregator sync failed" in output:
         return True

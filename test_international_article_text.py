@@ -1,5 +1,5 @@
 """Regression tests: do not publish headline-only RSS as full international news."""
-from unittest.mock import patch, Mock
+from unittest.mock import patch, Mock, MagicMock
 from datetime import datetime, timedelta, timezone
 import unittest
 
@@ -34,9 +34,11 @@ class ArticleEvidenceTests(unittest.TestCase):
         ) + "</article><footer>Subscribe to our newsletter</footer></body></html>"
 
     def response(self, html, status=200):
-        result = Mock(status_code=status, headers={"Content-Type": "text/html; charset=utf-8"},
-                      encoding="utf-8")
+        result = MagicMock(status_code=status, headers={"Content-Type": "text/html; charset=utf-8"},
+                           encoding="utf-8")
         result.iter_content.return_value = [html.encode("utf-8")]
+        result.__enter__.return_value = result
+        result.__exit__.return_value = False
         return result
 
     def test_full_article_from_approved_public_page_has_verifiable_evidence(self):
@@ -145,6 +147,7 @@ class ArticleEvidenceTests(unittest.TestCase):
             "title": "Iran war may trigger regional security negotiations this week",
             "link": "https://www.middleeasteye.net/news/iran-security",
             "summary": "This short RSS snippet does not contain the article's complete reporting.",
+            "published_parsed": datetime.now(timezone.utc).timetuple(),
         }
         candidate = intl._item(fake, spec, datetime.now(timezone.utc))
         self.assertIsNotNone(candidate)

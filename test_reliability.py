@@ -140,6 +140,11 @@ class ReliabilityTests(unittest.TestCase):
         self.assertTrue(run_and_report.has_delivery_failure(
             "Telegram publication failed; keeping item for retry."
         ))
+        retry_line = "Telegram publication failed; item retained for retry in 60s. Continuing with other queued stories."
+        self.assertTrue(run_and_report.has_delivery_failure(retry_line))
+        self.assertIn(retry_line, run_and_report.private_summary(retry_line))
+        wordpress_line = "WordPress news sync failed safely (Timeout); queueing retry."
+        self.assertIn(wordpress_line, run_and_report.private_summary(wordpress_line))
         self.assertFalse(run_and_report.has_delivery_failure("Completed run. Processed 0 articles."))
 
     def test_delivery_failure_is_detected_for_independent_destinations(self):
@@ -200,7 +205,15 @@ class ReliabilityTests(unittest.TestCase):
         item = {"id": "en-1", "source": "test", "title": "", "content": self.EN, "link": ""}
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(main, "SEEN_FILE", os.path.join(folder, "seen.json")), patch.object(main, "PUBLISH_STATE_FILE", os.path.join(folder, "state.json")):
-                with patch.object(main, "PUBLISH_ENABLED", True), patch.object(main, "TELEGRAM_CHANNELS", []), patch.object(main, "fetch_rss_news", return_value=[item]):
+                with patch.object(main, "PUBLISH_ENABLED", True), patch.object(main, "TELEGRAM_CHANNELS", []), \
+                     patch.object(main, "fetch_rss_news", return_value=[item]), \
+                     patch.object(main, "fetch_krg_finance", return_value=[]), \
+                     patch.object(main, "fetch_telegram_public_channel", return_value=[]), \
+                     patch.object(main, "fetch_direct_government", return_value=[]), \
+                     patch.object(main, "fetch_kurdish_news", return_value=[]), \
+                     patch.object(main, "fetch_facebook_via_apify", return_value=[]), \
+                     patch.object(main.government_bridge, "receive", return_value=[]), \
+                     patch.object(main, "MAX_POSTS_PER_RUN", 1), patch.object(main.time, "sleep"):
                     with patch.object(main, "rewrite_with_gemini", return_value=None), patch.object(main.requests, "post", return_value=self._resp(self.CKB)):
                         with patch.object(main, "send_to_telegram", return_value=True) as send:
                             main.main()
@@ -322,7 +335,7 @@ class ReliabilityTests(unittest.TestCase):
         self.assertEqual(calls, ["sendPhoto", "sendMessage"])
 
     def test_rejected_photo_falls_back_to_text(self):
-        bad = Mock(ok=False, status_code=400, json=lambda: {"description": "bad image"})
+        bad = Mock(ok=False, status_code=400, json=lambda: {"ok": False, "description": "bad image"})
         result, calls = self._send_with_image({"title": "سەردێڕی تاقیکردنەوە", "body": "دەقی کورت"}, [bad, self._tg_ok()])
         self.assertTrue(result)
         self.assertEqual(calls, ["sendPhoto", "sendMessage"])
@@ -389,7 +402,7 @@ class ReliabilityTests(unittest.TestCase):
             self.assertIsNone(main.download_video("https://cdn.example.org/v.mp4"))
 
     def test_rejected_video_falls_back_to_text(self):
-        bad = Mock(ok=False, status_code=400, json=lambda: {"description": "bad video"})
+        bad = Mock(ok=False, status_code=400, json=lambda: {"ok": False, "description": "bad video"})
         with patch.object(main, "TELEGRAM_BOT_TOKEN", "t"), patch.object(main, "TELEGRAM_CHAT_ID", "c"):
             with patch.object(main.requests, "get", return_value=self._video_response()), patch.object(main.requests, "post", side_effect=[bad, self._tg_ok()]) as post:
                 result = main.send_to_telegram({"title": "سەردێڕی تاقیکردنەوە", "body": "دەقی کورت"}, video_url="https://cdn.example.org/v.mp4")
@@ -460,7 +473,7 @@ class ReliabilityTests(unittest.TestCase):
         self.assertEqual([c.args[0].rsplit("/", 1)[-1] for c in post.call_args_list], ["sendMediaGroup", "sendMessage"])
 
     def test_rejected_album_falls_back_to_single_photo(self):
-        bad = Mock(ok=False, status_code=400, json=lambda: {"description": "bad album"})
+        bad = Mock(ok=False, status_code=400, json=lambda: {"ok": False, "description": "bad album"})
         result, post = self._album_send({"title": "سەردێڕی تاقیکردنەوە", "body": "دەقی کورت"}, [bad, self._tg_ok()])
         self.assertTrue(result)
         self.assertEqual([c.args[0].rsplit("/", 1)[-1] for c in post.call_args_list], ["sendMediaGroup", "sendPhoto"])
@@ -475,7 +488,7 @@ class ReliabilityTests(unittest.TestCase):
             {"postId": "2", "text": "کورت", "time": now.isoformat()},
             {"postId": "3", "text": "پۆستێکی کۆن کە زیاتر لە دوازدە کاتژمێر لەمەوپێش بڵاوکراوەتەوە", "time": (now - timedelta(hours=30)).isoformat()},
         ]
-        with patch.object(af, "APIFY_TOKEN", "x"), patch.object(af.requests, "post", return_value=Mock(ok=True, status_code=201, json=lambda: rows)):
+        with patch.object(af, "APIFY_TOKEN", "x"), patch.object(af, "APIFY_FILTER_ENABLED", True), patch.object(af.requests, "post", return_value=Mock(ok=True, status_code=201, json=lambda: rows)):
             state = {}
             items = af.fetch_facebook_via_apify(set(), state, now)
         self.assertEqual([i["id"] for i in items], ["fb:1"])
@@ -496,7 +509,7 @@ class ReliabilityTests(unittest.TestCase):
         import apify_facebook as af
         now = datetime.now(timezone.utc)
         state = {}
-        with patch.object(af, "APIFY_TOKEN", "x"), patch.object(af.requests, "post", return_value=Mock(ok=False, status_code=402)):
+        with patch.object(af, "APIFY_TOKEN", "x"), patch.object(af, "APIFY_FILTER_ENABLED", True), patch.object(af.requests, "post", return_value=Mock(ok=False, status_code=402)):
             self.assertEqual(af.fetch_facebook_via_apify(set(), state, now), [])
         self.assertFalse(af.apify_slot_available(state, now + timedelta(minutes=5)))
 
@@ -522,7 +535,7 @@ class ReliabilityTests(unittest.TestCase):
         self.assertEqual(minutes(10), 1)
         self.assertEqual(minutes(20), 0.5)
         self.assertAlmostEqual(main.adaptive_interval(60).total_seconds(), 25)
-        self.assertEqual(main.MAX_POSTS_PER_RUN, 10)
+        self.assertEqual(main.MAX_POSTS_PER_RUN, 60)
         self.assertGreaterEqual(minutes(7), minutes(8))
 
 
