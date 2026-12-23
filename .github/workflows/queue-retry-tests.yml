@@ -1,0 +1,37 @@
+name: Queue retry isolation regressions
+
+on:
+  pull_request:
+    paths:
+      - 'main.py'
+      - 'test_reliability.py'
+      - '.github/workflows/queue-retry-tests.yml'
+  push:
+    branches:
+      - fix/legacy-queue-failure-isolation-20261223
+
+permissions:
+  contents: read
+
+jobs:
+  queue-retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Compile changed modules
+        run: python -m py_compile main.py test_reliability.py
+      - name: Run queue starvation regressions
+        run: |
+          python -m unittest \
+            test_reliability.ReliabilityTests.test_failed_delivery_is_backed_off_without_blocking_other_items \
+            test_reliability.ReliabilityTests.test_delivery_retry_backoff_grows_and_is_bounded \
+            test_reliability.ReliabilityTests.test_expired_delivery_backoff_makes_item_eligible_again \
+            test_reliability.ReliabilityTests.test_failed_delivery_not_marked_seen -v
