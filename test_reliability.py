@@ -112,6 +112,29 @@ class ReliabilityTests(unittest.TestCase):
             with patch.object(main.requests, "post", return_value=Mock(status_code=200, json=lambda: {"ok": False})):
                 self.assertFalse(main.send_to_telegram("News item", "https://example.com"))
 
+    def test_failed_delivery_is_backed_off_without_blocking_other_items(self):
+        now = datetime.now(timezone.utc)
+        failed = {"id": "failed", "source": "a", "progress": {}}
+        other = {"id": "other", "source": "b", "progress": {}}
+        state = {"pending_items": [failed, other]}
+        delay = main.schedule_delivery_retry(failed, state, now)
+        self.assertEqual(delay, 60)
+        self.assertEqual(failed["progress"]["delivery_attempts"], 1)
+        self.assertGreater(datetime.fromisoformat(failed["progress"]["eligible_at"]), now)
+        self.assertEqual(main.choose_pending([failed, other], state, set(), now)["id"], "other")
+
+    def test_delivery_retry_backoff_grows_and_is_bounded(self):
+        now = datetime.now(timezone.utc)
+        item = {"id": "failed", "progress": {}}
+        state = {}
+        self.assertEqual([main.schedule_delivery_retry(item, state, now) for _ in range(7)],
+                         [60, 120, 300, 600, 1800, 1800, 1800])
+
+    def test_expired_delivery_backoff_makes_item_eligible_again(self):
+        now = datetime.now(timezone.utc)
+        failed = {"id": "failed", "progress": {"eligible_at": (now - timedelta(seconds=1)).isoformat()}}
+        self.assertEqual(main.choose_pending([failed], {}, set(), now)["id"], "failed")
+
     def test_failed_delivery_not_marked_seen(self):
         item = {"id": "story-1", "source": "test", "content": "This is a long enough test article for rewriting.", "link": ""}
         with tempfile.TemporaryDirectory() as folder:
