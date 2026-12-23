@@ -5,6 +5,36 @@ import editorial
 import kurdish_sources as ks
 import international_sources as ins
 import international_article_text as ia
+import intake_diagnostics
+
+
+class IntakeDiagnosticsTests(unittest.TestCase):
+    def test_collection_counts_are_grouped_without_article_content(self):
+        collectors, sources = {}, {}
+        rows = [
+            {"id": "one", "agent_key": "health", "source_type": "health",
+             "source_name": "Ministry of Health", "title": "PRIVATE TITLE", "content": "PRIVATE BODY"},
+            {"id": "two", "source_type": "website",
+             "source_name": "Public News Site", "title": "OTHER PRIVATE TITLE"},
+        ]
+        intake_diagnostics.record_collection(rows, "health_bridge", "health", collectors, sources)
+        self.assertEqual(collectors, {"health_bridge": 2})
+        self.assertEqual(sources["health:health:Ministry_of_Health"], 1)
+        self.assertEqual(sources["health:website:Public_News_Site"], 1)
+        self.assertNotIn("PRIVATE", repr((collectors, sources)))
+
+    def test_relevance_counts_are_grouped_by_agent_and_source(self):
+        metrics = {"outcomes": {}, "agents": {}, "sources": {}}
+        item = {"agent_key": "international", "source_type": "website",
+                "source": "https://example.org/private-article?token=secret",
+                "title": "PRIVATE TITLE"}
+        intake_diagnostics.record_relevance(item, "rejected_no_regional_match", metrics)
+        self.assertEqual(metrics["outcomes"]["rejected_no_regional_match"], 1)
+        self.assertEqual(metrics["agents"]["international"]["rejected_no_regional_match"], 1)
+        self.assertEqual(metrics["sources"]["international:website:unknown"]["rejected_no_regional_match"], 1)
+        self.assertNotIn("PRIVATE", repr(metrics))
+        self.assertNotIn("example.org", repr(metrics))
+        self.assertIn("international:website:unknown", metrics["sources"])
 
 
 class RelevanceTests(unittest.TestCase):

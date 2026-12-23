@@ -12,6 +12,7 @@ import time
 import feedparser
 from bs4 import BeautifulSoup
 import editorial
+import intake_diagnostics
 import government_bridge
 import health_bridge
 from government_tags import tag as tag_government
@@ -1525,20 +1526,45 @@ def run_agent():
         sync_pending_aggregator_news(state, [])
         if not AGGREGATOR_SYNC_ONLY:
             retry_pending_dashboard_news(state)
+    # Collectors remain unchanged; this wrapper records safe aggregate counts only.
+    pending_before = len(state.get("pending_items", []))
+    new_items = []
+    collection_counts = {}
+    source_counts = {}
+    collection_skips = {}
+
+    def add_collected(collector, agent_key, rows):
+        tagged = tag_agent_items(rows, agent_key)
+        intake_diagnostics.record_collection(
+            tagged, collector, agent_key, collection_counts, source_counts
+        )
+        new_items.extend(tagged)
+
     # Free direct sources run first; they do not need an Apify account.
-    new_items = tag_agent_items(government_bridge.receive(seen_ids, state.get("pending_items", [])), "government")
+    add_collected("government_bridge", "government",
+                  government_bridge.receive(seen_ids, state.get("pending_items", [])))
     if os.getenv("HEALTH_BRIDGE_ENABLED", "").lower() == "true":
-        new_items.extend(tag_agent_items(health_bridge.receive(seen_ids, state.get("pending_items", [])), "health"))
-    new_items.extend(tag_agent_items(fetch_krg_finance(seen_ids), "finance"))
-    new_items.extend(tag_agent_items(mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)), "finance"))
-    new_items.extend(tag_agent_items(fetch_direct_government(seen_ids, state, fetch_telegram_public_channel), "government"))
-    new_items.extend(tag_agent_items(fetch_rss_news(seen_ids), "news_collection"))
-    new_items.extend(tag_agent_items(fetch_international_news(seen_ids, state=state), "international"))
-    new_items.extend(tag_agent_items(fetch_kurdish_news(seen_ids), "kurdish"))
+        add_collected("health_bridge", "health",
+                      health_bridge.receive(seen_ids, state.get("pending_items", [])))
+    else:
+        collection_skips["health_bridge"] = "disabled"
+        intake_diagnostics.record_collection([], "health_bridge", "health",
+                                             collection_counts, source_counts)
+    add_collected("krg_finance", "finance", fetch_krg_finance(seen_ids))
+    add_collected("iraq_finance_telegram", "finance",
+                  mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
+    add_collected("direct_government", "government",
+                  fetch_direct_government(seen_ids, state, fetch_telegram_public_channel))
+    add_collected("rss", "news_collection", fetch_rss_news(seen_ids))
+    add_collected("international", "international",
+                  fetch_international_news(seen_ids, state=state))
+    add_collected("kurdish", "kurdish", fetch_kurdish_news(seen_ids))
     for ch in TELEGRAM_CHANNELS:
-        new_items.extend(tag_agent_items(fetch_telegram_public_channel(ch, seen_ids), "telegram"))
+        add_collected("telegram_" + ch, "telegram",
+                      fetch_telegram_public_channel(ch, seen_ids))
     media_last = state.get("last_apify_at")
-    new_items.extend(tag_agent_items(fetch_facebook_via_apify(seen_ids, state), "facebook"))
+    add_collected("facebook_apify", "facebook",
+                  fetch_facebook_via_apify(seen_ids, state))
     # Keep at most one paid Actor invocation in each workflow. Government is
     # independently due; media failures never trigger a second-account fallback.
     if state.get("last_apify_at") == media_last:
@@ -1548,16 +1574,36 @@ def run_agent():
             else:
                 save_publication_state(state)
         if PRIVATE_STORE is not None:
-            new_items.extend(tag_agent_items(fetch_government_news(seen_ids, state, government_checkpoint), "government"))
+            add_collected("government_apify", "government",
+                          fetch_government_news(seen_ids, state, government_checkpoint))
         elif government_flag("GOVERNMENT_AGENT_ENABLED"):
+            collection_skips["government_apify"] = "encrypted_state_required"
+            intake_diagnostics.record_collection([], "government_apify", "government",
+                                                 collection_counts, source_counts)
             government_health(state, datetime.now(timezone.utc), "encrypted_state_required")
             save_publication_state(state)
+        else:
+            collection_skips["government_apify"] = "disabled"
+            intake_diagnostics.record_collection([], "government_apify", "government",
+                                                 collection_counts, source_counts)
+    else:
+        collection_skips["government_apify"] = "media_actor_used_this_run"
+        intake_diagnostics.record_collection([], "government_apify", "government",
+                                             collection_counts, source_counts)
+
+    collected_count = len(new_items)
+    print("INTAKE_COLLECTION_COUNTS " + json.dumps({
+        "collectors": collection_counts, "sources": source_counts,
+        "skips": collection_skips, "total_candidates": collected_count,
+        "pending_before": pending_before,
+    }, ensure_ascii=False, sort_keys=True))
     dropped = prune_pending(state, seen_ids)
     if dropped:
         print(f"Dropped {dropped} stale or blocked articles from the queue.")
         save_seen_ids(seen_ids)
     # Relevance is evaluated uniformly for all newly collected items, before AI.
     accepted = []
+    relevance_counts = {"outcomes": {}, "agents": {}, "sources": {}}
     for candidate in new_items:
         assessment = editorial.assess_relevance(candidate.get("title", ""), candidate.get("content", ""))
         candidate["relevance"] = assessment
@@ -1565,20 +1611,30 @@ def run_agent():
         tag_government(candidate)
         if finance_priority(candidate):
             candidate["topics"] = sorted(set(candidate["topics"]) | {"official-finance"})
-            accepted.append(candidate)
+            outcome = "accepted_finance_priority"
         elif candidate.get("government_official") is True and candidate.get("collector") in ("government","government_direct"):
             candidate["topics"] = sorted(set(candidate["topics"]) | {"official-government"})
-            accepted.append(candidate)
+            outcome = "accepted_government_official"
         elif candidate.get("health_inbox"):
             candidate["topics"] = ["health"]
-            accepted.append(candidate)
+            outcome = "accepted_health"
         elif assessment["regional_match"]:
-            accepted.append(candidate)
+            outcome = "accepted_regional_match"
         else:
+            outcome = "rejected_no_regional_match"
             print("Collection relevance rejected: " + source_key(candidate))
+        intake_diagnostics.record_relevance(candidate, outcome, relevance_counts)
+        if outcome.startswith("accepted_"):
+            accepted.append(candidate)
     print(f"Collection relevance: {len(accepted)}/{len(new_items)} candidates accepted.")
+    print("INTAKE_RELEVANCE_COUNTS " + json.dumps(relevance_counts, ensure_ascii=False, sort_keys=True))
     new_items = accepted
     pending = merge_pending(state, new_items, seen_ids)
+    print("INTAKE_QUEUE_COUNTS " + json.dumps({
+        "pending_before": pending_before, "collected": collected_count,
+        "accepted": len(accepted), "pending_after_merge": len(pending),
+        "pruned": dropped,
+    }, sort_keys=True))
     for queued in pending:
         if "topics" not in queued:
             queued["topics"] = editorial.match_topics(queued.get("title", "") + "\n" + queued.get("content", ""))
