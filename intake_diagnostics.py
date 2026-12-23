@@ -3,8 +3,8 @@ import re
 
 
 def _label(value):
-    value = re.sub(r"[\\r\\n\\t]+", " ", str(value or "unknown").strip())
-    value = re.sub(r"\\s+", "_", value)
+    value = re.sub(r"[\r\n\t]+", " ", str(value or "unknown").strip())
+    value = re.sub(r"\s+", "_", value)
     return value[:80] or "unknown"
 
 
