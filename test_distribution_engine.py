@@ -240,7 +240,10 @@ class DistributionTests(unittest.TestCase):
                 patch.object(main, "send_to_telegram") as telegram, \
                 patch.object(main, "send_news_to_dashboard") as wordpress, \
                 patch.object(main, "sync_pending_aggregator_news") as pna:
-            main.run_agent()
+            # This test exercises the AI-prepared distribution path, not
+            # the production source-only translation fallback.
+            with patch.dict(os.environ, {"NEWS_TRANSLATION_ONLY": "false"}):
+                main.run_agent()
             self.assertEqual(drain.call_count, 2)
             telegram.assert_not_called()
             wordpress.assert_not_called()

@@ -210,8 +210,8 @@ class ReliabilityTests(unittest.TestCase):
         parts = [call.kwargs["json"]["text"] for call in post.call_args_list]
         self.assertTrue(all(len(part) <= 4000 for part in parts))
         self.assertTrue(all("parse_mode" in call.kwargs["json"] for call in post.call_args_list))
-        self.assertIn("١/٢", parts[0])
-        self.assertIn("٢/٢", parts[1])
+        self.assertIn("بەشی یەکەم", parts[0])
+        self.assertIn("بەشی 2", parts[1])
         self.assertNotIn(source, parts[0])
         self.assertIn(source, _html.unescape(parts[1]))
         self.assertEqual(main.split_long_telegram_article(title, body, source), tuple(parts))
@@ -219,6 +219,7 @@ class ReliabilityTests(unittest.TestCase):
     def test_long_telegram_second_part_retries_without_repeating_first(self):
         body = ("ئێمە زانیارییەکانی ئەو هەواڵە لە بەرپرسانی پەیوەندیدارەوە وەرگرتووە. " * 110)
         msg = {"title": "هەواڵێکی سەرەکی لە ناوچەکە", "body": body}
+        expected_parts = main.split_long_telegram_article(msg["title"], body)
         saved = {}
         flood = Mock(ok=False, status_code=429,
                      json=lambda: {"description": "Too Many Requests"})
@@ -228,18 +229,21 @@ class ReliabilityTests(unittest.TestCase):
                 self.assertEqual(post.call_count, 2)
         self.assertEqual(saved["telegram_delivery"]["sent"], 1)
         with patch.object(main, "TELEGRAM_BOT_TOKEN", "t"), patch.object(main, "TELEGRAM_CHAT_ID", "c"):
-            with patch.object(main.requests, "post", side_effect=[self._tg_ok()]) as post:
+            with patch.object(main.requests, "post", side_effect=[self._tg_ok() for _ in expected_parts[1:]]) as post:
                 self.assertTrue(main.send_to_telegram(msg, delivery_state=saved))
-                self.assertEqual(post.call_count, 1)
-                self.assertIn("٢/٢", post.call_args.kwargs["json"]["text"])
-        self.assertEqual(saved["telegram_delivery"]["sent"], 2)
+                self.assertEqual(post.call_count, len(expected_parts) - 1)
+                self.assertIn("بەشی 2", post.call_args_list[0].kwargs["json"]["text"])
+        self.assertEqual(saved["telegram_delivery"]["sent"], len(expected_parts))
 
-    def test_news_longer_than_two_telegram_limits_is_not_partially_delivered(self):
+    def test_news_longer_than_two_telegram_limits_is_delivered_in_complete_parts(self):
         message = {"title": "هەواڵێکی درێژ", "body": "دەقی درێژ لە بابەتەکە. " * 700}
+        expected_parts = main.split_long_telegram_article(message["title"], message["body"])
+        self.assertGreater(len(expected_parts), 2)
         with patch.object(main, "TELEGRAM_BOT_TOKEN", "t"), patch.object(main, "TELEGRAM_CHAT_ID", "c"):
-            with patch.object(main.requests, "post") as post:
-                self.assertFalse(main.send_to_telegram(message))
-                post.assert_not_called()
+            with patch.object(main.requests, "post", side_effect=[self._tg_ok() for _ in expected_parts]) as post:
+                self.assertTrue(main.send_to_telegram(message))
+                self.assertEqual(post.call_count, len(expected_parts))
+                self.assertTrue(all(len(call.kwargs["json"]["text"]) <= 4000 for call in post.call_args_list))
 
     def test_prepared_long_body_remains_unchanged_for_other_systems(self):
         body = "ئەو هەواڵە گرنگە بە تەواوی پێویستە لە ئارشیفی گشتی بپارێزرێت. " * 100

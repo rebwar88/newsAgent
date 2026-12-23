@@ -872,72 +872,82 @@ def publication_credit(item):
     return label + "\nکاتی سەرچاوە بەردەست نییە"
 
 
-def split_long_telegram_article(title, body, source_label="", limit=4000):
-    """Split one long report into exactly TWO complete, escaped Telegram texts.
+def telegram_text_length(value):
+    """Count UTF-16 code units, matching Telegram's text-length accounting."""
+    return len(str(value).encode("utf-16-le")) // 2
 
-    No cutting facts or abbreviating text; the original body is preserved
-    verbatim across the two parts. Fail closed if it cannot fit in two.
-    Telegram HTML markup is escaped before the length check.
+
+def split_long_telegram_article(title, body, source_label="", limit=4000):
+    """Split a long report into as many complete Telegram texts as required.
+
+    Preserve the body verbatim. Prefer paragraph/sentence boundaries and
+    reserve the source attribution for the final part. Every rendered part,
+    including its HTML header, must fit Telegram's message limit.
     """
     title = str(title or "").strip()
     body = str(body or "")
-    if len(body) < 2:
+    if len(body) < 2 or limit < 200:
         return None
+
     title_html = html.escape(title)
-    prefix1 = f"<b>{title_html} — بەشی یەکەم (١/٢)</b>\n\n" if title else "<b>بەشی یەکەم (١/٢)</b>\n\n"
-    prefix2 = f"<b>{title_html} — بەشی دووەم (٢/٢)</b>\n\n" if title else "<b>بەشی دووەم (٢/٢)</b>\n\n"
     attribution = "\n\n" + html.escape(source_label) if source_label else ""
+    parts = []
+    offset = 0
 
-    def first(cut):
-        return prefix1 + html.escape(body[:cut])
+    while offset < len(body):
+        part_number = len(parts) + 1
+        label = "یەکەم" if part_number == 1 else str(part_number)
+        heading = f"{title_html} — بەشی {label}" if title else f"بەشی {label}"
+        prefix = f"<b>{heading}</b>\n\n"
 
-    def second(cut):
-        return prefix2 + html.escape(body[cut:]) + attribution
-
-    # Find the interval where both parts fit; each length is monotonic.
-    left, right = 1, len(body) - 1
-    while left < right:
-        mid = (left + right) // 2
-        if len(second(mid)) <= limit:
-            right = mid
-        else:
-            left = mid + 1
-    earliest = left
-    if len(second(earliest)) > limit:
-        return None
-    left, right = 1, len(body) - 1
-    while left < right:
-        mid = (left + right + 1) // 2
-        if len(first(mid)) <= limit:
-            left = mid
-        else:
-            right = mid - 1
-    latest = left
-    if earliest > latest or len(first(latest)) > limit:
-        return None
-
-    ideal = (earliest + latest) // 2
-    # Prefer paragraph/sentence boundaries near the middle; keep all spaces
-    # and punctuation with one of the two parts.
-    cut = ideal
-    for delimiter in ("\n\n", "\n", "؟ ", ". ", "؛ ", "، ", " "):
-        options = []
-        before = body.rfind(delimiter, earliest, min(len(body), ideal + len(delimiter)))
-        after = body.find(delimiter, ideal, latest + 1)
-        for found in (before, after):
-            if found >= 0:
-                split_at = found + len(delimiter)
-                if earliest <= split_at <= latest and abs(split_at - ideal) <= 450:
-                    options.append(split_at)
-        if options:
-            cut = min(options, key=lambda pos: abs(pos - ideal))
+        # Prefer to finish the whole remainder in this part when it fits,
+        # including attribution. Otherwise find the largest safe body slice.
+        remaining = body[offset:]
+        if telegram_text_length(prefix + html.escape(remaining) + attribution) <= limit:
+            parts.append(prefix + html.escape(remaining))
+            offset = len(body)
             break
-    messages = (first(cut), second(cut))
-    if any(len(message) > limit for message in messages):
+
+        # Reserve room for the source credit in case this becomes the final part.
+        available = limit - telegram_text_length(prefix) - telegram_text_length(attribution)
+        low, high = 1, len(remaining)
+        while low < high:
+            middle = (low + high + 1) // 2
+            if telegram_text_length(html.escape(remaining[:middle])) <= available:
+                low = middle
+            else:
+                high = middle - 1
+        cut = low
+        if cut <= 0:
+            return None
+
+        # Move to a nearby natural boundary without exceeding the limit.
+        for delimiter in ("\n\n", "\n", "؟ ", ". ", "؛ ", "، ", " "):
+            candidates = []
+            before = remaining.rfind(delimiter, max(0, cut - 450), cut)
+            after = remaining.find(delimiter, cut, min(len(remaining), cut + 450))
+            for found in (before, after):
+                if found >= 0:
+                    boundary = found + len(delimiter)
+                    if 1 <= boundary <= cut and telegram_text_length(html.escape(remaining[:boundary])) <= available:
+                        candidates.append(boundary)
+            if candidates:
+                cut = min(candidates, key=lambda value: abs(value - cut))
+                break
+
+        chunk = remaining[:cut]
+        if not chunk.strip():
+            return None
+        parts.append(prefix + html.escape(chunk))
+        offset += cut
+
+    if not parts:
         return None
-    if not body[:cut].strip() or not body[cut:].strip():
+    parts[-1] += attribution
+    if len(parts) < 2 or any(telegram_text_length(part) > limit for part in parts):
         return None
-    return messages
+    # The source credit is appended only after the final part is determined.
+    return tuple(parts)
 
 
 def send_to_telegram(message_text, source_link=None, image_url=None, video_url=None, image_urls=None, source_label=None, delivery_state=None, on_part_confirmed=None, independent=False):
@@ -979,14 +989,14 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
         payload = {"chat_id": TELEGRAM_CHAT_ID, "text": html.escape(body) + attribution,
                    "parse_mode": "HTML", "disable_web_page_preview": True}
         return post("sendMessage", payload) == "ok"
-    if len(full_text) > 4000:
-        # Long news MUST be two complete Telegram text messages. Other
-        # destinations receive the original unsplit report and media.
-        # Do not send media in this branch: a media caption would either
-        # truncate the story or create a third Telegram message.
+    if telegram_text_length(full_text) > 4000:
+        # Long news is split into as many complete Telegram messages as
+        # required. Other destinations receive the original unsplit report.
+        # Do not send media in this branch: a caption would create an extra
+        # message and complicate resumable multipart delivery.
         split_parts = split_long_telegram_article(title, body, source_label)
         if split_parts is None:
-            print("Article does not fit in two Telegram messages without losing facts; keeping it pending.")
+            print("Article cannot be safely split for Telegram; keeping it pending.")
             if independent:
                 delivery_state["telegram_block_reason"] = "article_exceeds_two_messages"
             return False
@@ -1001,16 +1011,16 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
                         delivery_state["telegram_block_reason"] = "multipart_signature_changed"
                     return False
                 delivered = previous.get("sent", 0)
-                if not isinstance(delivered, int) or not 0 <= delivered <= 2:
+                if not isinstance(delivered, int) or not 0 <= delivered <= len(split_parts):
                     return False
-        for i in range(delivered, 2):
+        for i in range(delivered, len(split_parts)):
             payload = {
                 "chat_id": TELEGRAM_CHAT_ID, "text": split_parts[i],
                 "parse_mode": "HTML", "disable_web_page_preview": True,
             }
             status = post("sendMessage", payload)
             if status != "ok":
-                print(f"Telegram long news part {i + 1}/2 not confirmed; will retry from saved checkpoint.")
+                print(f"Telegram long news part {i + 1}/{len(split_parts)} not confirmed; will retry from saved checkpoint.")
                 return False
             if isinstance(delivery_state, dict):
                 delivery_state["telegram_delivery"] = {
@@ -1018,7 +1028,7 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
                 }
                 if on_part_confirmed:
                     on_part_confirmed()
-        print("Telegram long news delivered in two complete parts.")
+        print(f"Telegram long news delivered in {len(split_parts)} complete parts.")
         return True
 
     text_payload = {"chat_id": TELEGRAM_CHAT_ID, "text": full_text, "parse_mode": "HTML", "disable_web_page_preview": True}
@@ -1133,7 +1143,7 @@ def prune_pending(state, seen_ids, now=None):
         # A successfully delivered part 1 must never be discarded as stale:
         # otherwise Telegram would be left with an incomplete news report.
         multipart = item.get("telegram_delivery") or {}
-        if isinstance(multipart, dict) and multipart.get("sent") in (1, 2):
+        if isinstance(multipart, dict) and isinstance(multipart.get("sent"), int) and multipart.get("sent") > 0:
             kept.append(item)
             continue
         limit = BLOCKED_MAX_AGE if progress.get("stage") == "blocked_content" else PENDING_MAX_AGE
@@ -1173,7 +1183,7 @@ def choose_pending(items, state, attempted):
     available = [item for item in items if item["id"] not in attempted]
     # Finish a confirmed Telegram part 1 before publishing a different story.
     unfinished = [item for item in available if isinstance(item.get("telegram_delivery"), dict)
-                  and item["telegram_delivery"].get("sent") in (1, 2)]
+                  and isinstance(item["telegram_delivery"].get("sent"), int) and item["telegram_delivery"].get("sent") > 0]
     if unfinished:
         return unfinished[0]
     # Verified finance statements precede ordinary source turns in both modes.
@@ -1572,7 +1582,7 @@ def run_agent():
             save_publication_state(state)
             continue
         delivery = item.get("telegram_delivery") or {}
-        resuming_long_story = isinstance(delivery, dict) and delivery.get("sent") in (1, 2)
+        resuming_long_story = isinstance(delivery, dict) and isinstance(delivery.get("sent"), int) and delivery.get("sent") > 0
         interval = (timedelta(0) if INDEPENDENT_DISTRIBUTION or AGGREGATOR_SYNC_ONLY or resuming_long_story
                     else min(adaptive_interval(len(pending)), timedelta(seconds=8)) if finance_priority(item)
                     else min(adaptive_interval(len(pending)), timedelta(seconds=3)))
