@@ -1,6 +1,14 @@
 """Initialize legacy state only when the encrypted checkpoint is absent; otherwise validate read-only."""
 import os
 import sys
+from pathlib import Path
+
+# When executed as `python scripts/bootstrap_json_state.py`, Python places
+# the scripts directory (not the repository root) on sys.path. Add the root
+# explicitly so the sibling json_state.py module can be imported reliably.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from json_state import GitJsonState
 
