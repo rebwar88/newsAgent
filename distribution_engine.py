@@ -62,6 +62,23 @@ def agent_pending_summaries(state):
     return result
 
 
+def agent_failure_summaries(state):
+    """Summarize retained retry/ambiguous failures without exposing article data."""
+    result = {}
+    for job in queue(state).values():
+        article = job.get("article", {})
+        agent = article_agent_key(article)
+        for dest, target in job.get("targets", {}).items():
+            status = target.get("status", "unknown")
+            if status not in (BLOCKED | {"retry"}):
+                continue
+            reason = target.get("reason") or "unknown"
+            token = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(reason)).strip("_")[:80] or "unknown"
+            bucket = result.setdefault(agent, {}).setdefault(dest, {}).setdefault(status, {})
+            bucket[token] = bucket.get(token, 0) + 1
+    return result
+
+
 def utcnow():
     return datetime.now(timezone.utc)
 
