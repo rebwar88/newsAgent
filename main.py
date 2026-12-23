@@ -711,6 +711,28 @@ def _fallback_headline(translated_body):
     return headline
 
 
+def headline_from_body(body, max_chars=110):
+    """Headline for a post without one, such as a Telegram message.
+
+    Telegram puts emoji, hashtags and bold text on lines of their own, so the
+    first line can be only "🔴" or "#عاجل". Start at the first line with real
+    words and join short pieces until they read as a headline.
+    """
+    picked = []
+    for line in str(body or "").splitlines():
+        line = re.sub(r"https?://\S+|www\.\S+|[#@]\w+", "", line)
+        line = re.sub(r"^[^\w«\"(]+|[^\w»\").!؟?]+$", "", line).strip()
+        if not line:
+            continue
+        picked.append(line)
+        if len(re.findall(r"[^\W\d_]{2,}", " ".join(picked))) >= 4:
+            break
+    headline = " ".join(picked) or " ".join(str(body or "").split())
+    if len(headline) > max_chars:
+        headline = headline[:max_chars + 1].rsplit(" ", 1)[0][:max_chars]
+    return headline
+
+
 def _translation_chunks(text, max_chars=1400):
     """Split on whitespace so long reports are not silently cut at 2,000 chars."""
     result = []
@@ -1742,7 +1764,7 @@ def run_agent():
             if not body:
                 attempted.add(item['id'])
                 continue
-            title = title or body.splitlines()[0][:110]
+            title = title or headline_from_body(body)
             rewritten_text = {"title": title, "body": body}
             method = "source"
             if sorani_quality.delivery_issue(title, body):
@@ -1759,7 +1781,14 @@ def run_agent():
                             break
                     translated_title = translate_to_sorani(title) if all(parts) else None
                     if translated_title and parts and all(parts):
-                        rewritten_text = {"title": translated_title, "body": "\n\n".join(parts)}
+                        translated_body = "\n\n".join(parts)
+                        if sorani_quality.delivery_issue(translated_title, translated_body, "translation"):
+                            # A short or name-only headline can come back unchanged.
+                            # Use the translated story's own words when those pass.
+                            fallback = headline_from_body(translated_body)
+                            if not sorani_quality.delivery_issue(fallback, translated_body, "translation"):
+                                translated_title = fallback
+                        rewritten_text = {"title": translated_title, "body": translated_body}
                         method = "translation"
                     if TRANSLATE_SERVICE_FAILED:
                         globals()["TRANSLATE_SERVICE_FAILED"] = False
