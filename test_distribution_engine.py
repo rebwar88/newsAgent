@@ -60,6 +60,36 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(len(self.saves), 3)  # enqueue, claim, outcomes
         self.assertEqual(de.summaries(self.state)["telegram"], {"uncertain": 1})
 
+    def test_per_agent_delivery_totals_survive_outbox_compaction(self):
+        item = article("health-1")
+        item["agent_key"] = "health"
+        de.enqueue(self.state, item, prepared(), ("pna", "telegram"), self.save, now=NOW)
+        de.drain_batch(
+            self.state,
+            {"pna": lambda *_: ("delivered", "api_acknowledged", 0)},
+            self.save,
+            seconds=8,
+        )
+        totals = de.agent_delivery_totals(self.state)
+        self.assertEqual(totals["health"]["pna"]["delivered"], 1)
+        self.assertEqual(
+            de.agent_pending_summaries(self.state),
+            {"health": {"telegram": {"queued": 1}}},
+        )
+        de.dispatch_one(
+            self.state, "health-1", "telegram",
+            lambda *_: ("delivered", "telegram_acknowledged", 0),
+            self.save, now=NOW,
+        )
+        self.assertEqual(de.agent_delivery_totals(self.state)["health"]["telegram"]["delivered"], 1)
+        self.assertEqual(de.compact(self.state, self.save, {"health-1"}), 1)
+        self.assertEqual(de.agent_delivery_totals(self.state)["health"]["pna"]["delivered"], 1)
+
+    def test_collection_agent_tagging_preserves_explicit_identity(self):
+        rows = [{"id": "one"}, {"id": "two", "agent_key": "health"}]
+        self.assertIs(main.tag_agent_items(rows, "telegram"), rows)
+        self.assertEqual([row["agent_key"] for row in rows], ["telegram", "health"])
+
     def test_batch_checkpoint_failure_prevents_all_network(self):
         self.add()
         sender = Mock()
@@ -146,7 +176,9 @@ class DistributionTests(unittest.TestCase):
         self.add()
         job = de.queue(self.state)["test-1"]
         job["prepared"] = prepared(12000)
+        job["article"]["agent_key"] = "international"
         self.assertEqual(dt.pna_payload(job)["items"][0]["content"], job["prepared"]["body"])
+        self.assertEqual(dt.pna_payload(job)["items"][0]["agent_key"], "international")
         self.assertEqual(dt.wordpress_payload(job)["body"], job["prepared"]["body"])
         self.assertNotIn("content", job["article"])
 
@@ -207,10 +239,16 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(calls, ["sendPhoto", "sendMessage", "sendMessage"])
 
     def test_private_summary_excludes_article_data(self):
-        log = 'Found 12 new items.\nDISTRIBUTION_COUNTS {"telegram": 1, "pna": 2}\nsecret title and postgres://password\nDuplicate of an already published story\n'
+        log = ('Found 12 new items.\\n'
+               'DISTRIBUTION_COUNTS {"telegram": 1, "pna": 2}\\n'
+               'DISTRIBUTION_RESULT pna delivered agent=health reason=api_acknowledged\\n'
+               'DISTRIBUTION_AGENT_DELIVERED {"health": {"pna": {"delivered": 3}}}\\n'
+               'secret title and postgres://password\\nDuplicate of an already published story\\n')
         result = run_and_report.private_summary(log)
         self.assertIn("Found 12", result)
         self.assertIn("DISTRIBUTION_COUNTS", result)
+        self.assertIn("DISTRIBUTION_RESULT pna delivered agent=health", result)
+        self.assertIn("DISTRIBUTION_AGENT_DELIVERED", result)
         self.assertNotIn("password", result)
         self.assertNotIn("Duplicate", result)
 
