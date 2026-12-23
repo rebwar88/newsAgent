@@ -985,13 +985,13 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
                    "parse_mode": "HTML", "disable_web_page_preview": True}
         return post("sendMessage", payload) == "ok"
     if len(full_text) > 4000:
-        # Long news MUST be two complete Telegram text messages. Other
-        # destinations receive the original unsplit report and media.
-        # Do not send media in this branch: a media caption would either
-        # truncate the story or create a third Telegram message.
+        # Long news is split into as many complete Telegram messages as
+        # required. Other destinations receive the original unsplit report.
+        # Do not send media in this branch: a caption would create an extra
+        # message and complicate resumable multipart delivery.
         split_parts = split_long_telegram_article(title, body, source_label)
         if split_parts is None:
-            print("Article does not fit in two Telegram messages without losing facts; keeping it pending.")
+            print("Article cannot be safely split for Telegram; keeping it pending.")
             if independent:
                 delivery_state["telegram_block_reason"] = "article_exceeds_two_messages"
             return False
@@ -1006,16 +1006,16 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
                         delivery_state["telegram_block_reason"] = "multipart_signature_changed"
                     return False
                 delivered = previous.get("sent", 0)
-                if not isinstance(delivered, int) or not 0 <= delivered <= 2:
+                if not isinstance(delivered, int) or not 0 <= delivered <= len(split_parts):
                     return False
-        for i in range(delivered, 2):
+        for i in range(delivered, len(split_parts)):
             payload = {
                 "chat_id": TELEGRAM_CHAT_ID, "text": split_parts[i],
                 "parse_mode": "HTML", "disable_web_page_preview": True,
             }
             status = post("sendMessage", payload)
             if status != "ok":
-                print(f"Telegram long news part {i + 1}/2 not confirmed; will retry from saved checkpoint.")
+                print(f"Telegram long news part {i + 1}/{len(split_parts)} not confirmed; will retry from saved checkpoint.")
                 return False
             if isinstance(delivery_state, dict):
                 delivery_state["telegram_delivery"] = {
@@ -1023,7 +1023,7 @@ def send_to_telegram(message_text, source_link=None, image_url=None, video_url=N
                 }
                 if on_part_confirmed:
                     on_part_confirmed()
-        print("Telegram long news delivered in two complete parts.")
+        print(f"Telegram long news delivered in {len(split_parts)} complete parts.")
         return True
 
     text_payload = {"chat_id": TELEGRAM_CHAT_ID, "text": full_text, "parse_mode": "HTML", "disable_web_page_preview": True}
