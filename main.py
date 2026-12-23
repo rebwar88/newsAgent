@@ -1138,7 +1138,7 @@ def prune_pending(state, seen_ids, now=None):
         # A successfully delivered part 1 must never be discarded as stale:
         # otherwise Telegram would be left with an incomplete news report.
         multipart = item.get("telegram_delivery") or {}
-        if isinstance(multipart, dict) and multipart.get("sent") in (1, 2):
+        if isinstance(multipart, dict) and isinstance(multipart.get("sent"), int) and multipart.get("sent") > 0:
             kept.append(item)
             continue
         limit = BLOCKED_MAX_AGE if progress.get("stage") == "blocked_content" else PENDING_MAX_AGE
@@ -1178,7 +1178,7 @@ def choose_pending(items, state, attempted):
     available = [item for item in items if item["id"] not in attempted]
     # Finish a confirmed Telegram part 1 before publishing a different story.
     unfinished = [item for item in available if isinstance(item.get("telegram_delivery"), dict)
-                  and item["telegram_delivery"].get("sent") in (1, 2)]
+                  and isinstance(item["telegram_delivery"].get("sent"), int) and item["telegram_delivery"].get("sent") > 0]
     if unfinished:
         return unfinished[0]
     # Verified finance statements precede ordinary source turns in both modes.
@@ -1577,7 +1577,7 @@ def run_agent():
             save_publication_state(state)
             continue
         delivery = item.get("telegram_delivery") or {}
-        resuming_long_story = isinstance(delivery, dict) and delivery.get("sent") in (1, 2)
+        resuming_long_story = isinstance(delivery, dict) and isinstance(delivery.get("sent"), int) and delivery.get("sent") > 0
         interval = (timedelta(0) if INDEPENDENT_DISTRIBUTION or AGGREGATOR_SYNC_ONLY or resuming_long_story
                     else min(adaptive_interval(len(pending)), timedelta(seconds=8)) if finance_priority(item)
                     else min(adaptive_interval(len(pending)), timedelta(seconds=3)))
