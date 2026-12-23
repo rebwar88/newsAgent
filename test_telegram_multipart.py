@@ -26,6 +26,19 @@ class TelegramMultipartTests(unittest.TestCase):
             recovered.append(html.unescape(text))
         self.assertEqual("".join(recovered), body)
 
+    def test_emoji_heavy_text_respects_utf16_limit(self):
+        body = "🚨" * 5200
+        parts = split_long_telegram_article("هەواڵی گرنگ", body, "سەرچاوە")
+        self.assertIsNotNone(parts)
+        self.assertTrue(all(len(part.encode("utf-16-le")) // 2 <= 4000 for part in parts))
+        recovered = []
+        for part in parts:
+            text = re.sub(r"^<b>.*?</b>\\n\\n", "", part, count=1, flags=re.DOTALL)
+            if part is parts[-1]:
+                text = text[:-len("\\n\\nسەرچاوە")]
+            recovered.append(html.unescape(text))
+        self.assertEqual("".join(recovered), body)
+
     def test_very_long_unbroken_text_is_split_without_loss(self):
         body = "ک" * 12500
         parts = split_long_telegram_article("هەواڵ", body, "سەرچاوە")
