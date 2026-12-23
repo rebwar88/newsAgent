@@ -30,7 +30,7 @@ def record_relevance(item, outcome, metrics):
     """Count editorial gate outcomes by agent/source using labels only."""
     agent = _label(item.get("agent_key"))
     source_type = _label(item.get("source_type"))
-    source_name = _label(item.get("source_name") or item.get("source"))
+    source_name = _label(item.get("source_name") or "unknown")
     source = ":".join((agent, source_type, source_name))
     _increment(metrics.setdefault("outcomes", {}), outcome)
     _increment(metrics.setdefault("agents", {}).setdefault(agent, {}), outcome)
