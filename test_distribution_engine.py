@@ -249,12 +249,14 @@ class DistributionTests(unittest.TestCase):
         log = ('Found 12 new items.\n'
                'DISTRIBUTION_COUNTS {"telegram": 1, "pna": 2}\n'
                'DISTRIBUTION_RESULT pna delivered agent=health reason=api_acknowledged\n'
+               'DISTRIBUTION_RESULT pna manual_review agent=health reason=http_422_items_0_agent_key\n'
                'DISTRIBUTION_AGENT_DELIVERED {"health": {"pna": {"delivered": 3}}}\n'
                'secret title and postgres://password\nDuplicate of an already published story\n')
         result = run_and_report.private_summary(log)
         self.assertIn("Found 12", result)
         self.assertIn("DISTRIBUTION_COUNTS", result)
         self.assertIn("DISTRIBUTION_RESULT pna delivered agent=health", result)
+        self.assertIn("reason=http_422_items_0_agent_key", result)
         self.assertIn("DISTRIBUTION_AGENT_DELIVERED", result)
         self.assertNotIn("password", result)
         self.assertNotIn("Duplicate", result)
