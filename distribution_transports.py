@@ -127,8 +127,12 @@ def send_json(dest, job, endpoint, token, local_http=False):
         return "retry", "rate_limited", max(60, delay)
     if response.status_code in (400, 401, 403, 404, 405, 413, 415, 422):
         reason = "http_" + str(response.status_code)
-        if response.status_code == 422 and isinstance(result, dict):
-            errors = result.get("errors")
+        if response.status_code == 422:
+            try:
+                validation_result = response.json()
+            except ValueError:
+                validation_result = {}
+            errors = validation_result.get("errors") if isinstance(validation_result, dict) else None
             if isinstance(errors, dict):
                 fields = []
                 for field in sorted(errors)[:3]:
