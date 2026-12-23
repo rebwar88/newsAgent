@@ -194,6 +194,13 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(dt.send_json("wordpress", job, endpoint, "secret")[0], "uncertain")
             post.return_value.json.return_value = {"success": True, "post_id": 10}
             self.assertEqual(dt.send_json("wordpress", job, endpoint, "secret")[0], "delivered")
+            post.return_value.status_code = 422
+            post.return_value.json.return_value = {
+                "message": "The given data was invalid.",
+                "errors": {"items.0.agent_key": ["The agent key field is invalid."]},
+            }
+            rejected = dt.send_json("pna", job, endpoint, "secret")
+            self.assertEqual(rejected[:2], ("manual_review", "http_422_items_0_agent_key"))
             post.side_effect = dt.requests.ReadTimeout()
             self.assertEqual(dt.send_json("pna", job, endpoint, "secret")[0], "uncertain")
             post.side_effect = dt.requests.ConnectTimeout()
