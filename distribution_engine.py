@@ -8,6 +8,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from threading import RLock, Event
 from concurrent.futures import ThreadPoolExecutor
+import re
 import time
 
 DESTINATIONS = ("telegram", "pna", "wordpress")
@@ -15,6 +16,50 @@ TERMINAL = {"delivered", "disabled"}
 BLOCKED = {"uncertain", "manual_review"}
 RETRY_DELAYS = (30, 60, 120, 300, 600, 1800, 3600)
 MAX_ATTEMPTS = 12
+
+
+def article_agent_key(article):
+    """Return a bounded, stable producer key for delivery accounting."""
+    key = article.get("agent_key") if isinstance(article, dict) else None
+    if not key and isinstance(article, dict):
+        if article.get("health_inbox") is True:
+            key = "health"
+        elif article.get("government_inbox") is True:
+            key = "government"
+    if not isinstance(key, str) or not key.strip():
+        return "unknown"
+    return re.sub(r"[^a-z0-9_-]+", "_", key.strip().lower())[:40] or "unknown"
+
+
+def _record_agent_delivery(state, article, dest, delivered_at):
+    agent = article_agent_key(article)
+    totals = state.setdefault("distribution_agent_totals", {})
+    by_destination = totals.setdefault(agent, {})
+    route = by_destination.setdefault(dest, {"delivered": 0})
+    route["delivered"] = int(route.get("delivered", 0)) + 1
+    route["last_delivered_at"] = delivered_at
+
+
+def agent_delivery_totals(state):
+    """Cumulative, durable successful deliveries, retained after outbox compaction."""
+    totals = state.get("distribution_agent_totals", {})
+    return deepcopy(totals) if isinstance(totals, dict) else {}
+
+
+def agent_pending_summaries(state):
+    """Current non-terminal delivery states, separated by producer and destination."""
+    result = {}
+    for job in queue(state).values():
+        article = job.get("article", {})
+        agent = article_agent_key(article)
+        for dest, target in job.get("targets", {}).items():
+            status = target.get("status", "unknown")
+            if status in TERMINAL:
+                continue
+            result.setdefault(agent, {}).setdefault(dest, {})
+            bucket = result[agent][dest]
+            bucket[status] = bucket.get(status, 0) + 1
+    return result
 
 
 def utcnow():
@@ -156,8 +201,11 @@ def dispatch_one(state, article_id, dest, sender, checkpoint, now=None, lock=Non
         if outcome == "delivered":
             target["delivered_at"] = stamp(utcnow())
             state.setdefault("distribution_last_delivered", {})[dest] = target["delivered_at"]
+            _record_agent_delivery(state, local_job["article"], dest, target["delivered_at"])
         checkpoint()
-    print("DISTRIBUTION_RESULT", dest, outcome, article_id)
+    reason_token = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(reason))[:100] or "unknown"
+    print("DISTRIBUTION_RESULT", dest, outcome, "agent=" + article_agent_key(local_job["article"]),
+          "reason=" + reason_token)
     return outcome == "delivered"
 
 
@@ -233,7 +281,8 @@ def compact(state, checkpoint, seen_ids):
     finished = []
     for ident, job in queue(state).items():
         if ident in seen_ids and all(t["status"] in TERMINAL for t in job["targets"].values()):
-            receipts.append({"id": ident, "targets": {k: {"status": v["status"],
+            receipts.append({"id": ident, "agent_key": article_agent_key(job.get("article", {})),
+                             "targets": {k: {"status": v["status"],
                              "delivered_at": v.get("delivered_at")} for k, v in job["targets"].items()}})
             finished.append(ident)
     for ident in finished:
@@ -337,8 +386,11 @@ def drain_batch(state, senders, durable_checkpoint, max_per_destination=10, seco
                 elif outcome == "delivered":
                     target["delivered_at"] = stamp(utcnow())
                     state.setdefault("distribution_last_delivered", {})[dest] = target["delivered_at"]
+                    _record_agent_delivery(state, local_job["article"], dest, target["delivered_at"])
                     counts[dest] += 1
-                print("DISTRIBUTION_RESULT", dest, outcome, ident)
+                reason_token = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(reason))[:100] or "unknown"
+                print("DISTRIBUTION_RESULT", dest, outcome, "agent=" + article_agent_key(local_job["article"]),
+                      "reason=" + reason_token)
             # Stop only this lane on rate limits, ambiguous transport or bad
             # destination configuration. Other destinations continue.
             if outcome == "uncertain" or reason in (
