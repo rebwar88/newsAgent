@@ -1,0 +1,40 @@
+name: Telegram multipart delivery regression tests
+
+on:
+  push:
+    branches:
+      - fix/telegram-multipart-queue-starvation
+    paths:
+      - 'main.py'
+      - 'test_telegram_multipart.py'
+      - 'test_reliability.py'
+      - '.github/workflows/telegram_multipart_tests.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'main.py'
+      - 'test_telegram_multipart.py'
+      - 'test_reliability.py'
+      - '.github/workflows/telegram_multipart_tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  telegram-multipart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: pip install -r requirements.txt
+      - name: Validate syntax
+        run: python -m py_compile main.py test_telegram_multipart.py test_reliability.py
+      - name: Run multipart split and delivery regressions
+        run: |
+          python -m unittest -v test_telegram_multipart.py \
+            test_reliability.ReliabilityTests.test_long_telegram_article_sends_exactly_two_complete_text_messages \
+            test_reliability.ReliabilityTests.test_long_telegram_second_part_retries_without_repeating_first \
+            test_reliability.ReliabilityTests.test_news_longer_than_two_telegram_limits_is_delivered_in_complete_parts
