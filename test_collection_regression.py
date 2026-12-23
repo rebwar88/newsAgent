@@ -26,12 +26,15 @@ class IntakeDiagnosticsTests(unittest.TestCase):
     def test_relevance_counts_are_grouped_by_agent_and_source(self):
         metrics = {"outcomes": {}, "agents": {}, "sources": {}}
         item = {"agent_key": "international", "source_type": "website",
-                "source_name": "Example Publisher", "title": "PRIVATE TITLE"}
+                "source": "https://example.org/private-article?token=secret",
+                "title": "PRIVATE TITLE"}
         intake_diagnostics.record_relevance(item, "rejected_no_regional_match", metrics)
         self.assertEqual(metrics["outcomes"]["rejected_no_regional_match"], 1)
         self.assertEqual(metrics["agents"]["international"]["rejected_no_regional_match"], 1)
         self.assertEqual(metrics["sources"]["international:website:Example_Publisher"]["rejected_no_regional_match"], 1)
         self.assertNotIn("PRIVATE", repr(metrics))
+        self.assertNotIn("example.org", repr(metrics))
+        self.assertIn("unknown", metrics["sources"])
 
 
 class RelevanceTests(unittest.TestCase):
