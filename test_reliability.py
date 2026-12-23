@@ -229,7 +229,7 @@ class ReliabilityTests(unittest.TestCase):
                 self.assertEqual(post.call_count, 2)
         self.assertEqual(saved["telegram_delivery"]["sent"], 1)
         with patch.object(main, "TELEGRAM_BOT_TOKEN", "t"), patch.object(main, "TELEGRAM_CHAT_ID", "c"):
-            with patch.object(main.requests, "post", side_effect=[self._tg_ok()]) as post:
+            with patch.object(main.requests, "post", side_effect=[self._tg_ok() for _ in expected_parts[1:]]) as post:
                 self.assertTrue(main.send_to_telegram(msg, delivery_state=saved))
                 self.assertEqual(post.call_count, len(expected_parts) - 1)
                 self.assertIn("بەشی 2", post.call_args_list[0].kwargs["json"]["text"])
