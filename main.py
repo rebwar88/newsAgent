@@ -873,71 +873,73 @@ def publication_credit(item):
 
 
 def split_long_telegram_article(title, body, source_label="", limit=4000):
-    """Split one long report into exactly TWO complete, escaped Telegram texts.
+    """Split a long report into as many complete Telegram texts as required.
 
-    No cutting facts or abbreviating text; the original body is preserved
-    verbatim across the two parts. Fail closed if it cannot fit in two.
-    Telegram HTML markup is escaped before the length check.
+    Preserve the body verbatim. Prefer paragraph/sentence boundaries and
+    reserve the source attribution for the final part. Every rendered part,
+    including its HTML header, must fit Telegram's message limit.
     """
     title = str(title or "").strip()
     body = str(body or "")
-    if len(body) < 2:
+    if len(body) < 2 or limit < 200:
         return None
+
     title_html = html.escape(title)
-    prefix1 = f"<b>{title_html} — بەشی یەکەم (١/٢)</b>\n\n" if title else "<b>بەشی یەکەم (١/٢)</b>\n\n"
-    prefix2 = f"<b>{title_html} — بەشی دووەم (٢/٢)</b>\n\n" if title else "<b>بەشی دووەم (٢/٢)</b>\n\n"
-    attribution = "\n\n" + html.escape(source_label) if source_label else ""
+    attribution = "\\n\\n" + html.escape(source_label) if source_label else ""
+    parts = []
+    offset = 0
 
-    def first(cut):
-        return prefix1 + html.escape(body[:cut])
+    while offset < len(body):
+        part_number = len(parts) + 1
+        label = "یەکەم" if part_number == 1 else str(part_number)
+        heading = f"{title_html} — بەشی {label}" if title else f"بەشی {label}"
+        prefix = f"<b>{heading}</b>\\n\\n"
 
-    def second(cut):
-        return prefix2 + html.escape(body[cut:]) + attribution
-
-    # Find the interval where both parts fit; each length is monotonic.
-    left, right = 1, len(body) - 1
-    while left < right:
-        mid = (left + right) // 2
-        if len(second(mid)) <= limit:
-            right = mid
-        else:
-            left = mid + 1
-    earliest = left
-    if len(second(earliest)) > limit:
-        return None
-    left, right = 1, len(body) - 1
-    while left < right:
-        mid = (left + right + 1) // 2
-        if len(first(mid)) <= limit:
-            left = mid
-        else:
-            right = mid - 1
-    latest = left
-    if earliest > latest or len(first(latest)) > limit:
-        return None
-
-    ideal = (earliest + latest) // 2
-    # Prefer paragraph/sentence boundaries near the middle; keep all spaces
-    # and punctuation with one of the two parts.
-    cut = ideal
-    for delimiter in ("\n\n", "\n", "؟ ", ". ", "؛ ", "، ", " "):
-        options = []
-        before = body.rfind(delimiter, earliest, min(len(body), ideal + len(delimiter)))
-        after = body.find(delimiter, ideal, latest + 1)
-        for found in (before, after):
-            if found >= 0:
-                split_at = found + len(delimiter)
-                if earliest <= split_at <= latest and abs(split_at - ideal) <= 450:
-                    options.append(split_at)
-        if options:
-            cut = min(options, key=lambda pos: abs(pos - ideal))
+        # Prefer to finish the whole remainder in this part when it fits,
+        # including attribution. Otherwise find the largest safe body slice.
+        remaining = body[offset:]
+        if len(prefix) + len(html.escape(remaining)) + len(attribution) <= limit:
+            parts.append(prefix + html.escape(remaining) + attribution)
+            offset = len(body)
             break
-    messages = (first(cut), second(cut))
-    if any(len(message) > limit for message in messages):
+
+        available = limit - len(prefix)
+        low, high = 1, len(remaining)
+        while low < high:
+            middle = (low + high + 1) // 2
+            if len(html.escape(remaining[:middle])) <= available:
+                low = middle
+            else:
+                high = middle - 1
+        cut = low
+        if cut <= 0:
+            return None
+
+        # Move to a nearby natural boundary without exceeding the limit.
+        for delimiter in ("\\n\\n", "\\n", "؟ ", ". ", "؛ ", "، ", " "):
+            candidates = []
+            before = remaining.rfind(delimiter, max(0, cut - 450), cut)
+            after = remaining.find(delimiter, cut, min(len(remaining), cut + 450))
+            for found in (before, after):
+                if found >= 0:
+                    boundary = found + len(delimiter)
+                    if 1 <= boundary <= cut and len(html.escape(remaining[:boundary])) <= available:
+                        candidates.append(boundary)
+            if candidates:
+                cut = min(candidates, key=lambda value: abs(value - cut))
+                break
+
+        chunk = remaining[:cut]
+        if not chunk.strip():
+            return None
+        parts.append(prefix + html.escape(chunk))
+        offset += cut
+
+    if len(parts) < 2 or any(len(part) > limit for part in parts):
         return None
-    if not body[:cut].strip() or not body[cut:].strip():
-        return None
-    return messages
+    # The source credit belongs only at the end; it is included in the final
+    # part's size calculation above.
+    return tuple(parts)
 
 
 def send_to_telegram(message_text, source_link=None, image_url=None, video_url=None, image_urls=None, source_label=None, delivery_state=None, on_part_confirmed=None, independent=False):
