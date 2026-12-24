@@ -35,6 +35,7 @@ HEALTH_FIELDS = ("actor", "lane", "checked_at", "status", "pages", "returned", "
 MAX_CENTS = 1
 MAX_LOOKBACK_HOURS = 48
 MAX_REVIEW = 2000
+MIN_TEXT = 30
 MAX_RECENT_IDS = 160
 DAILY_CENTS = 15
 MONTHLY_CENTS = 450
@@ -190,13 +191,40 @@ def safe_post(raw, key, source, now):
     courtesy = any(normalize(k) in norm for k in COURTESY) and not any(normalize(k) in norm for k in STRONG)
     if courtesy:
         return "filtered", item
-    # A brief caption with an attached image may omit the actual statement.
-    if images and len(text)<250:
-        return "review", item
-    if len(text) >= 30 and (source["finance_priority"] or source.get("always") or official_statement(text)):
+    # The newsroom decided on 2026-12-24 that these posts need no approval first.
+    if len(text) >= MIN_TEXT:
         return "news", item
-    # Do not silently discard unfamiliar government wording or image notices.
+    # Nothing to translate: an image without a usable caption stays for OCR and review.
     return "review", item
+
+
+def release_waiting(state, seen, now):
+    """Send on waiting posts that have text and are recent enough for the newsAgent import."""
+    queue = state.get("government_review_queue", {})
+    pending = state["pending_items"]
+    known = seen.union(row["id"] for row in pending)
+    counts = {"released": 0, "too_old": 0, "image_only": 0}
+    ages = []
+    for uid, item in list(queue.items()):
+        if len(str(item.get("content") or "").strip()) < MIN_TEXT:
+            counts["image_only"] += 1
+            continue
+        age = now - stamp(item["source_published_at"])
+        if age > timedelta(hours=MAX_LOOKBACK_HOURS):
+            counts["too_old"] += 1
+            continue
+        if len(pending) >= 1992:
+            break
+        del queue[uid]
+        if uid in known:
+            continue
+        pending.append({k: v for k, v in item.items() if not k.startswith("ocr_") and k != "review_status"})
+        ages.append(age.total_seconds()/3600)
+    counts["released"] = len(ages)
+    counts["hours_old"] = {label: sum(low <= a < high for a in ages)
+                           for label, low, high in (("0-12",-1,12),("12-24",12,24),("24-48",24,49))}
+    print("GOV_WAITING " + json.dumps(counts, sort_keys=True))
+    return counts
 
 
 def fetch_government_news(seen, state, checkpoint, now=None):

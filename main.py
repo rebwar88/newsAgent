@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup
 import editorial
 import intake_diagnostics
 import government_bridge
+from translation_grounding import ground, restore_months
 import health_bridge
 from government_tags import tag as tag_government
 import sorani_quality
@@ -695,7 +696,7 @@ def translate_to_sorani(text):
                 segments = res.json()[0]
                 translated = "".join(seg[0] for seg in segments if seg and seg[0]).strip()
                 if translated:
-                    return translated
+                    return restore_months(text, translated)
         except (requests.RequestException, ValueError, IndexError, TypeError) as exc:
             print(f"Translation attempt {attempt + 1} failed ({type(exc).__name__}).")
         if attempt == 0:
@@ -772,7 +773,7 @@ def translate_without_gemini(item):
         return None
 
     translated_parts = []
-    for chunk in _translation_chunks(body):
+    for chunk in _translation_chunks(ground(body, item)):
         translated = translate_to_sorani(chunk)
         if not translated:
             print("Translation fallback unavailable; keeping item pending.")
@@ -783,7 +784,7 @@ def translate_without_gemini(item):
     # Many Telegram posts have no title. For those, derive it from a complete
     # Sorani sentence, never from the raw Persian first line.
     if title and len(sorani_quality._words(title)) >= 3 and len(title) >= 12:
-        translated_title = translate_to_sorani(title)
+        translated_title = translate_to_sorani(ground(title, item))
         if not translated_title:
             print("Translation fallback could not translate headline.")
             return None
@@ -1773,7 +1774,7 @@ def run_agent():
                 method = "original_pending_translation"
                 if TRANSLATE_FALLBACK_ENABLED and translation_failures < MAX_TRANSLATION_FAILURES:
                     parts = []
-                    for chunk in _translation_chunks(body):
+                    for chunk in _translation_chunks(ground(body, item)):
                         if time.monotonic() - started >= 200:
                             parts.append(None)
                             break
@@ -1781,7 +1782,7 @@ def run_agent():
                         parts.append(part)
                         if not part:
                             break
-                    translated_title = translate_to_sorani(title) if all(parts) else None
+                    translated_title = translate_to_sorani(ground(title, item)) if all(parts) else None
                     if translated_title and parts and all(parts):
                         translated_body = "\n\n".join(parts)
                         if sorani_quality.delivery_issue(translated_title, translated_body, "translation"):

@@ -152,17 +152,30 @@ class GovernmentTests(unittest.TestCase):
             self.assertEqual(len(state["pending_items"]),9)
             self.assertEqual(state["government_apify_budget"]["month_cents"],1.08)
 
-    def test_image_and_unfamiliar_text_retained_without_publication(self):
+    def test_text_needs_no_approval_and_image_without_text_waits(self):
         state={}
         response=Mock(status_code=200)
         response.json.return_value=[self.row(postId="image",text="",image="https://scontent.example.com/notice.jpg",type="photo"),
-            self.row(postId="unknown",text="This unfamiliar official wording is retained for editorial review.")]
+            self.row(postId="caption",text="اجتماع الوزير مع وفد من المحافظة لبحث المشاريع",image="https://scontent.example.com/meeting.jpg"),
+            self.row(postId="unknown",text="This unfamiliar official wording is sent without editorial review.")]
         with patch.object(gov.requests,"post",return_value=response):
-            self.assertEqual(gov.fetch_government_news(set(),state,Mock(),NOW),[])
-        self.assertEqual(set(state["government_review_queue"]),{"fb:image","fb:unknown"})
+            self.assertEqual({i["id"] for i in gov.fetch_government_news(set(),state,Mock(),NOW)},{"fb:caption","fb:unknown"})
+        self.assertEqual(set(state["government_review_queue"]),{"fb:image"})
         self.assertEqual(state["government_review_queue"]["fb:image"]["image"],"https://scontent.example.com/notice.jpg")
-        self.assertEqual(state["pending_items"],[])
-        self.assertEqual(state["government_apify_health"]["review_pending"],2)
+        self.assertEqual(state["government_apify_health"]["review_pending"],1)
+
+    def test_waiting_posts_are_released_once_if_recent_and_readable(self):
+        def waiting(uid,hours,text="اجتماع الوزير مع وفد من المحافظة لبحث المشاريع"):
+            return {"id":uid,"content":text,"review_status":"needs_text_review","ocr_text":"unverified","ocr_attempts":1,
+                    "source_published_at":(NOW-timedelta(hours=hours)).isoformat()}
+        rows=[waiting("new",2),waiting("day",20),waiting("old",60),waiting("image",2,""),waiting("seen",2)]
+        state={"pending_items":[],"government_review_queue":{r["id"]:r for r in rows}}
+        counts=gov.release_waiting(state,{"seen"},NOW)
+        self.assertEqual([i["id"] for i in state["pending_items"]],["new","day"])
+        self.assertTrue(all("review_status" not in i and "ocr_text" not in i for i in state["pending_items"]))
+        self.assertEqual(set(state["government_review_queue"]),{"old","image"})
+        self.assertEqual((counts["released"],counts["too_old"],counts["image_only"]),(2,1,1))
+        self.assertEqual(gov.release_waiting(state,{"seen"},NOW)["released"],0)
 
     def test_empty_response_does_not_certify_page_coverage(self):
         response=Mock(status_code=200)
@@ -205,8 +218,7 @@ class BuiltinRegistryTests(unittest.TestCase):
         raw = {"post_id":"1","url":"https://www.facebook.com/alifalihalzaidy/posts/1","time":now.isoformat(),
                "text":"استقبلنا اليوم في بغداد وفداً من رجال الأعمال وبحثنا دعم الاستثمار في البلاد"}
         source = {"url":"https://www.facebook.com/alifalihalzaidy","name":"PM","finance_priority":False}
-        self.assertEqual(gov.safe_post(raw,"page:alifalihalzaidy",source,now)[0], "review")
-        self.assertEqual(gov.safe_post(raw,"page:alifalihalzaidy",{**source,"always":True},now)[0], "news")
+        self.assertEqual(gov.safe_post(raw,"page:alifalihalzaidy",source,now)[0], "news")
 
     def test_fixed_pages_have_their_own_check_and_the_rest_rotate(self):
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":""}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
