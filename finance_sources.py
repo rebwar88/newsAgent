@@ -12,6 +12,8 @@ from urllib.parse import urljoin, urlparse, urlunparse
 import requests
 from bs4 import BeautifulSoup
 
+import live_signals
+
 KRG_LIST = "https://gov.krd/mofe/activities/"
 KRG_NAME = "وەزارەتی دارایی و ئابووری حکومەتی هەرێمی کوردستان"
 IRAQ_CHANNEL = "mofiraq"
@@ -89,13 +91,23 @@ def parse_krg_article(html, url, now):
 
 
 def fetch_krg_finance(seen, now=None):
+    with live_signals.checking("gov.krd") as check:
+        rows, error = _read_krg_finance(seen, now)
+        check.received(rows)
+        if error:
+            check.fail(error)
+        return rows
+
+
+def _read_krg_finance(seen, now=None):
     now=now or datetime.now(timezone.utc)
     result=[]
+    error=None
     try:
         response=requests.get(KRG_LIST,headers=UA,timeout=(4,6),allow_redirects=False)
         if not 200<=response.status_code<300:
             print("KRG_FINANCE_HTTP",response.status_code)
-            return []
+            return [], f"http_{response.status_code}"
         soup=BeautifulSoup(response.text,"html.parser")
         urls=list(dict.fromkeys(u for a in soup.find_all("a",href=True)
                                if (u:=finance_url(a["href"]))))
@@ -113,9 +125,10 @@ def fetch_krg_finance(seen, now=None):
             except requests.RequestException:
                 continue
     except requests.RequestException as exc:
-        print("KRG_FINANCE_ERROR",type(exc).__name__)
+        error=type(exc).__name__
+        print("KRG_FINANCE_ERROR",error)
     print("KRG_FINANCE_CANDIDATES",len(result))
-    return result
+    return result, error
 
 
 def mark_iraq_finance(items):

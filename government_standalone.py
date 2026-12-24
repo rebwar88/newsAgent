@@ -10,6 +10,7 @@ from cryptography.fernet import Fernet
 from government_agent import fetch_government_news, registry, release_waiting, flag
 from government_tags import classify, filtered
 from government_ocr import process_review_queue, review_decision
+import live_signals
 
 
 def isolated_storage():
@@ -95,6 +96,7 @@ def direct(store):
     from datetime import datetime, timezone, timedelta
     from government_agent import DIRECT_CHANNELS, official_statement
     from finance_sources import fetch_krg_finance, IRAQ_NAME
+    from government_delivery import legacy_id
 
     pending = store.state["pending_items"]
     known = store.seen.union(row["id"] for row in pending)
@@ -102,47 +104,50 @@ def direct(store):
     added = 0
     readable = 0
     for channel, name in (*DIRECT_CHANNELS, ("mofiraq", IRAQ_NAME)):
-        try:
-            res = requests.get("https://t.me/s/" + channel, timeout=(5,12),
-                               headers={"User-Agent":"Mozilla/5.0"}, allow_redirects=False)
-            res.raise_for_status()
-        except requests.RequestException:
-            print("GOV_SOURCE", channel, "unavailable")
-            continue
-        rows = BeautifulSoup(res.content, "html.parser", from_encoding="utf-8").select(".tgme_widget_message[data-post]")
-        recent = matched = parsed = 0
-        for row in rows:
-            ref = row["data-post"]
-            if not re.fullmatch(re.escape(channel) + r"/[0-9]+", ref, re.I):
-                continue
+        with live_signals.checking("@" + channel, "government") as check:
             try:
-                posted = datetime.fromisoformat(row.select_one("time[datetime]")["datetime"].replace("Z","+00:00"))
-                age = now - posted
-            except (ValueError,KeyError,TypeError):
+                res = requests.get("https://t.me/s/" + channel, timeout=(5,12),
+                                   headers={"User-Agent":"Mozilla/5.0"}, allow_redirects=False)
+                res.raise_for_status()
+            except requests.RequestException as exc:
+                print("GOV_SOURCE", channel, "unavailable")
+                check.fail(type(exc).__name__)
                 continue
-            parsed += 1
-            if not timedelta(0) <= age <= timedelta(hours=48):
-                continue
-            recent += 1
-            node = row.select_one(".tgme_widget_message_text")
-            body = node.get_text("\n",strip=True) if node else ""
-            if len(body)<30 or (channel!="mofiraq" and not official_statement(body)):
-                continue
-            matched += 1
-            uid = "gov-tg:" + ref.lower()
-            if uid in known:
-                continue
-            if len(pending)>=1992:
-                raise RuntimeError("Government inbox full")
-            pending.append(dict(id=uid, source_name=name, source=name, source_type="telegram",
-                government_official=True, collector="government_direct", finance_priority=channel=="mofiraq",
-                content=body, title="", link="https://t.me/"+ref, fetched_at=now.isoformat(),
-                source_published_at=posted.isoformat()))
-            known.add(uid)
-            added += 1
-            print("GOV_NEW", "https://t.me/"+ref, posted.isoformat())
-        readable += bool(parsed)
-        print("GOV_SOURCE", channel, "parsed",parsed,"recent",recent,"matched",matched)
+            rows = BeautifulSoup(res.content, "html.parser", from_encoding="utf-8").select(".tgme_widget_message[data-post]")
+            recent = matched = parsed = 0
+            for row in rows:
+                ref = row["data-post"]
+                if not re.fullmatch(re.escape(channel) + r"/[0-9]+", ref, re.I):
+                    continue
+                try:
+                    posted = datetime.fromisoformat(row.select_one("time[datetime]")["datetime"].replace("Z","+00:00"))
+                    age = now - posted
+                except (ValueError,KeyError,TypeError):
+                    continue
+                parsed += 1
+                if not timedelta(0) <= age <= timedelta(hours=48):
+                    continue
+                recent += 1
+                node = row.select_one(".tgme_widget_message_text")
+                body = node.get_text("\n",strip=True) if node else ""
+                if len(body)<30 or (channel!="mofiraq" and not official_statement(body)):
+                    continue
+                matched += 1
+                uid = "gov-tg:" + ref.lower()
+                if uid in known:
+                    continue
+                if len(pending)>=1992:
+                    raise RuntimeError("Government inbox full")
+                pending.append(dict(id=uid, source_name=name, source=name, source_type="telegram",
+                    government_official=True, collector="government_direct", finance_priority=channel=="mofiraq",
+                    content=body, title="", link="https://t.me/"+ref, fetched_at=now.isoformat(),
+                    source_published_at=posted.isoformat()))
+                check.received([pending[-1]], ident=legacy_id)
+                known.add(uid)
+                added += 1
+                print("GOV_NEW", "https://t.me/"+ref, posted.isoformat())
+            readable += bool(parsed)
+            print("GOV_SOURCE", channel, "parsed",parsed,"recent",recent,"matched",matched)
     for item in fetch_krg_finance(known,now):
         if item["id"] not in known and len(pending)<1992:
             pending.append(item)
@@ -165,6 +170,10 @@ def main():
         raise RuntimeError("Missing government activation or credential")
     key = os.environ["GOVERNMENT_STATE_KEY"]
     store = isolated_storage().GitJsonState(key, bootstrap=action in ("collect","direct"))
+    failed = True
+    if action in ("collect", "direct"):
+        live_signals.start("government")
+        live_signals.set_agent("government")
     try:
         classify(store.state)
         selected = os.getenv("GOV_REGION", "all")
@@ -212,7 +221,9 @@ def main():
                             action, os.getenv("GOV_REVIEW_TEXT", ""))
         else:
             raise ValueError("Unknown action")
+        failed = False
     finally:
+        live_signals.finish(failed=failed)
         if not store.failed:
             print("GOV_TAGS", classify(store.state))
             store.release()

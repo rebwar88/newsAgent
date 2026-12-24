@@ -77,6 +77,9 @@ jobs:
           GOVERNMENT_AGENT_ENABLED: ${{ vars.GOVERNMENT_STANDALONE_ENABLED }}
           GOVERNMENT_APIFY_AUTHORIZED: ${{ vars.GOVERNMENT_APIFY_AUTHORIZED || 'true' }}
           GOV_REGION: ${{ inputs.region || 'all' }}
+          # Live page signals only; news still goes through newsAgent.
+          PAYAM_AGGREGATOR_INGEST_URL: ${{ secrets.PAYAM_AGGREGATOR_INGEST_URL }}
+          PAYAM_AGGREGATOR_INGEST_TOKEN: ${{ secrets.PAYAM_AGGREGATOR_INGEST_TOKEN }}
           GOV_REVIEW_ID: ${{ inputs.post_id }}
           GOV_REVIEW_TEXT: ${{ inputs.verified_text }}
           TELEGRAM_BOT_TOKEN: ${{ (inputs.operation == 'list' || inputs.operation == 'inbox' || inputs.operation == 'overlap') && secrets.TELEGRAM_BOT_TOKEN || '' }}
@@ -137,6 +140,9 @@ jobs:
         env:
           GOV_ACTION: direct
           INDEPENDENT_DISTRIBUTION_ENABLED: ${{ vars.INDEPENDENT_DISTRIBUTION_ENABLED }}
+          # Live page signals only; news still goes through newsAgent.
+          PAYAM_AGGREGATOR_INGEST_URL: ${{ secrets.PAYAM_AGGREGATOR_INGEST_URL }}
+          PAYAM_AGGREGATOR_INGEST_TOKEN: ${{ secrets.PAYAM_AGGREGATOR_INGEST_TOKEN }}
           GOVERNMENT_STATE_KEY: ${{ secrets.GOVERNMENT_STATE_KEY }}
           FB_AUTH: ${{ vars.GOVERNMENT_APIFY_AUTHORIZED || 'true' }}
         run: |

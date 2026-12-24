@@ -8,6 +8,7 @@ from urllib.parse import urlparse, parse_qs
 from datetime import datetime, timedelta, timezone
 
 import requests
+import live_signals
 
 DEFAULT_PAGES = [
     "https://www.facebook.com/Rudaw.net",
@@ -192,6 +193,8 @@ def fetch_filtered_facebook_via_apify(seen_ids, state, now=None):
     # Persist cooldown before the paid call to prevent a failure/timeout cost loop.
     state["last_apify_at"] = now.isoformat()
     record_health(state, now, "requested", pages=len(pages), max_items=APIFY_MAX_ITEMS_PER_RUN, max_charge_usd=APIFY_MAX_CHARGE_USD)
+    # The answer does not say which page every story came from, so the batch is one source.
+    live = live_signals.Batch({"batch": f"Facebook ({total_pages})"}, "facebook")
     try:
         res = requests.post(
             f"https://api.apify.com/v2/acts/{APIFY_FILTER_ACTOR}/run-sync-get-dataset-items",
@@ -206,17 +209,23 @@ def fetch_filtered_facebook_via_apify(seen_ids, state, now=None):
         )
         if not res.ok:
             record_health(state, now, "http_error", http_status=res.status_code, error_type=error_type(res), pages=len(pages))
+            live.fail(f"http_{res.status_code}")
             return []
         rows = res.json()
         if not isinstance(rows, list):
             record_health(state, now, "invalid_response", pages=len(pages))
+            live.fail("invalid_response")
             return []
     except (requests.RequestException, ValueError) as exc:
         record_health(state, now, "request_error", error_type=type(exc).__name__, pages=len(pages))
+        live.fail(type(exc).__name__)
         return []
     state["apify_filtered_cursor"] = (cursor + batch_len) % total_pages
     items = _filtered_rows_to_items(rows, seen_ids, now)
     items = list({item["id"]: item for item in items}.values())[:APIFY_MAX_ITEMS_PER_RUN]
+    for item in items:
+        live.received("batch", item)
+    live.finish()
     record_health(state, now, "ok", pages=len(pages), returned=len(rows), unseen=len(items),
                   next_cursor=state["apify_filtered_cursor"], max_charge_usd=APIFY_MAX_CHARGE_USD)
     print(f"Apify filtered: {len(pages)} pages scanned; {len(rows)} matching posts; {len(items)} unseen. "

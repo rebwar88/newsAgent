@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse, parse_qs
 
 import requests
+import live_signals
 import apify_facebook as media
 
 ACTOR = "topapi~facebook-page-posts-scraper"
@@ -323,6 +324,7 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         pages[k]["needs_recovery"] = True
     health(state,now,"requested",**metrics)
     checkpoint()
+    live = live_signals.Batch({k: sources[k].get("name") or k for k in batch}, "government")
     try:
         response = requests.post("https://api.apify.com/v2/acts/"+ACTOR+"/run-sync-get-dataset-items",
                                  headers={"Authorization":"Bearer "+token},
@@ -330,15 +332,18 @@ def fetch_government_news(seen, state, checkpoint, now=None):
                                  json=payload,timeout=105,allow_redirects=False)
         if not 200 <= response.status_code < 300:
             health(state,now,"http_error",http_status=response.status_code,error_type=media.error_type(response),**metrics)
+            live.fail(f"http_{response.status_code}")
             checkpoint()
             return []
         rows = response.json()
         if not isinstance(rows,list):
             health(state,now,"invalid_response",**metrics)
+            live.fail("invalid_response")
             checkpoint()
             return []
     except (requests.RequestException,ValueError) as exc:
         health(state,now,"request_error",error_type=type(exc).__name__,**metrics)
+        live.fail(type(exc).__name__)
         checkpoint()
         return []
     # Only a readable answer replaces the reservation; after an error the full amount stays counted.
@@ -375,6 +380,7 @@ def fetch_government_news(seen, state, checkpoint, now=None):
                 pending.append(item)
                 pending_ids.add(item["id"])
                 items[item["id"]]=item
+                live.received(key,item)
             elif disposition=="review":
                 if len(review)>=MAX_REVIEW:
                     invalid+=1
@@ -392,6 +398,7 @@ def fetch_government_news(seen, state, checkpoint, now=None):
            saturated=saturated,confirmed_returning_pages=len(returned_pages),
            recovery_pages=sum(bool(pages.get(k,{}).get("needs_recovery")) for k in sources),
            review_pending=len(review),next_cursor=next_cursor,**metrics)
+    live.finish()
     checkpoint()  # pending items, review queue and skip IDs are committed together.
     return sorted(items.values(),key=lambda x:x["source_published_at"])
 

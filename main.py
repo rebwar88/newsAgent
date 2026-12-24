@@ -13,6 +13,7 @@ import feedparser
 from bs4 import BeautifulSoup
 import editorial
 import intake_diagnostics
+import live_signals
 import government_bridge
 from translation_grounding import ground, restore_months
 import health_bridge
@@ -357,39 +358,42 @@ def fetch_rss_news(seen_ids, feeds=None):
     news_items = []
     for feed_url in RSS_FEEDS if feeds is None else feeds:
         try:
-            response = requests.get(feed_url, timeout=(4, 10),
-                                    headers={"User-Agent": "NewsAgent/1.0 (+public news link discovery; source attribution)"})
-            response.raise_for_status()
-            feed = feedparser.parse(response.content)
-            for entry in feed.entries[:20]:
-                # A newly added feed must not publish its archive as fresh news.
-                if entry.get("published_parsed"):
-                    published = datetime.fromtimestamp(calendar.timegm(entry["published_parsed"]), timezone.utc)
-                    if datetime.now(timezone.utc) - published > RSS_MAX_AGE:
-                        continue
-                link = entry.get("link", "")
-                title = entry.get("title", "")
-                summary = entry.get("summary", "") or entry.get("description", "")
+            with live_signals.checking(urlparse(feed_url).hostname or feed_url) as check:
+                found_before = len(news_items)
+                response = requests.get(feed_url, timeout=(4, 10),
+                                        headers={"User-Agent": "NewsAgent/1.0 (+public news link discovery; source attribution)"})
+                response.raise_for_status()
+                feed = feedparser.parse(response.content)
+                for entry in feed.entries[:20]:
+                    # A newly added feed must not publish its archive as fresh news.
+                    if entry.get("published_parsed"):
+                        published = datetime.fromtimestamp(calendar.timegm(entry["published_parsed"]), timezone.utc)
+                        if datetime.now(timezone.utc) - published > RSS_MAX_AGE:
+                            continue
+                    link = entry.get("link", "")
+                    title = entry.get("title", "")
+                    summary = entry.get("summary", "") or entry.get("description", "")
                 
-                # پاککردنەوەی تاگە HTMLەکان لە ناو تێکست
-                clean_text = BeautifulSoup(summary, "html.parser").get_text(separator=" ").strip()
-                news_id = hashlib.md5(link.encode('utf-8')).hexdigest()
+                    # پاککردنەوەی تاگە HTMLەکان لە ناو تێکست
+                    clean_text = BeautifulSoup(summary, "html.parser").get_text(separator=" ").strip()
+                    news_id = hashlib.md5(link.encode('utf-8')).hexdigest()
 
-                if news_id not in seen_ids and link:
-                    news_items.append({
-                        "id": news_id,
-                        "source": "وێبسایت",
-                        "source_type": "website",
-                        "source_published_at": datetime.fromtimestamp(calendar.timegm(entry["published_parsed"]), timezone.utc).isoformat() if entry.get("published_parsed") else None,
-                        "fetched_at": datetime.now(timezone.utc).isoformat(),
-                        # "Publisher | slogan" is a common feed title; credit the publisher.
-                        "source_name": (feed.feed.get("title") or "").split("|")[0].strip()
-                        or urlparse(link or feed_url).hostname,
-                        "title": title,
-                        "content": clean_text or title,
-                        "link": link,
-                        "image": extract_rss_image(entry, summary)
-                    })
+                    if news_id not in seen_ids and link:
+                        news_items.append({
+                            "id": news_id,
+                            "source": "وێبسایت",
+                            "source_type": "website",
+                            "source_published_at": datetime.fromtimestamp(calendar.timegm(entry["published_parsed"]), timezone.utc).isoformat() if entry.get("published_parsed") else None,
+                            "fetched_at": datetime.now(timezone.utc).isoformat(),
+                            # "Publisher | slogan" is a common feed title; credit the publisher.
+                            "source_name": (feed.feed.get("title") or "").split("|")[0].strip()
+                            or urlparse(link or feed_url).hostname,
+                            "title": title,
+                            "content": clean_text or title,
+                            "link": link,
+                            "image": extract_rss_image(entry, summary)
+                        })
+                check.received(news_items[found_before:])
         except Exception as e:
             print(f"Error fetching RSS {feed_url}: {e}")
     return news_items
@@ -405,14 +409,26 @@ def collect_configured_agent(agent, seen_ids):
 
 
 def fetch_telegram_public_channel(channel_username, seen_ids):
+    with live_signals.checking("@" + channel_username) as check:
+        rows, error = _read_telegram_channel(channel_username, seen_ids)
+        check.received(rows)
+        if error:
+            check.fail(error)
+        return rows
+
+
+def _read_telegram_channel(channel_username, seen_ids):
     """پەیامە نوێیەکان لە ڕووکاری وێبی چەناڵی تێلیگرام وەردەگرێت بێ پێویستی بە ئەکاونت."""
     news_items = []
+    error = None
     url = f"https://t.me/s/{channel_username}"
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     
     try:
         res = requests.get(url, headers=headers, timeout=10)
-        if res.status_code == 200:
+        if res.status_code != 200:
+            error = f"http_{res.status_code}"
+        else:
             soup = BeautifulSoup(res.text, "html.parser")
             channel_title = soup.select_one(".tgme_channel_info_header_title")
             channel_name = channel_title.get_text(" ", strip=True) if channel_title else channel_username
@@ -452,9 +468,10 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
                         "video": extract_telegram_video(msg)
                     })
     except Exception as e:
+        error = type(e).__name__
         print(f"Error fetching Telegram @{channel_username}: {e}")
     print(f"Telegram @{channel_username}: {len(news_items)} new candidates.")
-    return news_items
+    return news_items, error
 
 def rewrite_with_gemini(raw_text):
     """دەقی هەواڵەکە بە Gemini دادەڕێژێتەوە بەپێی ڕێنماییە کوردییەکان."""
@@ -1185,6 +1202,7 @@ def prune_pending(state, seen_ids, now=None):
             limit = min(limit, timedelta(minutes=editorial.load_policy()["unmatched_max_age_minutes"]))
         if age > limit:
             seen_ids.add(item["id"])
+            live_signals.emit("dropped", item, reason="waited_too_long")
             dropped += 1
         else:
             kept.append(item)
@@ -1276,6 +1294,11 @@ def schedule_delivery_retry(item, state, now=None):
     return delay
 
 
+# Preparation stages the PNA live page shows, by their signal name.
+LIVE_STAGES = {"selected": "checking", "duplicate": "duplicate",
+               "translation_pending": "held", "blocked_content": "held"}
+
+
 def track_article(item, state, stage, reason="", method=None):
     """Persist per-article progress; titles are taken from the source or prepared text."""
     now = datetime.now(timezone.utc).isoformat()
@@ -1289,6 +1312,9 @@ def track_article(item, state, stage, reason="", method=None):
         history.append({"stage": stage, "at": now, "reason": reason,
                         "method": progress.get("method", "undecided")})
         del history[:-30]
+    if stage in LIVE_STAGES:
+        live_signals.emit(LIVE_STAGES[stage], item,
+                          reason=reason if stage in ("translation_pending", "blocked_content") else None)
     save_publication_state(state)
 
 
@@ -1541,6 +1567,14 @@ def telegram_delivery_interval(count, urgent):
     return 8 if urgent else 12
 
 
+def live_relevance(item, accepted, outcome):
+    """A rejected story is collected again every round; report its rejection once."""
+    if accepted:
+        live_signals.emit("accepted", item)
+    elif live_signals.first_time("rejected", item.get("id")):
+        live_signals.emit("rejected", item, reason=outcome.removeprefix("rejected_"))
+
+
 def run_agent():
     if not PUBLISH_ENABLED and not AGGREGATOR_SYNC_ONLY:
         print("Safe mode: publication disabled until explicitly enabled.")
@@ -1580,6 +1614,7 @@ def run_agent():
     # Specialist agents first: when two agents share a source, the story keeps
     # the specialist identity because the queue retains the first copy of an ID.
     for agent in agent_config.custom_agents(AGENTS):
+        live_signals.set_agent(agent["key"])
         add_collected("agent_" + agent["key"], agent["key"], collect_configured_agent(agent, seen_ids))
     # Free direct sources run first; they do not need an Apify account.
     if AGENTS["government"]["enabled"]:
@@ -1593,26 +1628,34 @@ def run_agent():
         intake_diagnostics.record_collection([], "health_bridge", "health",
                                              collection_counts, source_counts)
     if AGENTS["finance"]["enabled"]:
+        live_signals.set_agent("finance")
         add_collected("krg_finance", "finance", fetch_krg_finance(seen_ids))
     if AGENTS["finance"]["enabled"]:
+        live_signals.set_agent("finance")
         add_collected("iraq_finance_telegram", "finance",
                       mark_iraq_finance(fetch_telegram_public_channel(IRAQ_CHANNEL, seen_ids)))
     if AGENTS["government"]["enabled"]:
+        live_signals.set_agent("government")
         add_collected("direct_government", "government",
                       fetch_direct_government(seen_ids, state, fetch_telegram_public_channel))
     if AGENTS["news_collection"]["enabled"]:
+        live_signals.set_agent("news_collection")
         add_collected("rss", "news_collection", fetch_rss_news(seen_ids))
     if AGENTS["international"]["enabled"]:
+        live_signals.set_agent("international")
         add_collected("international", "international",
                       fetch_international_news(seen_ids, state=state))
     if AGENTS["kurdish"]["enabled"]:
+        live_signals.set_agent("kurdish")
         add_collected("kurdish", "kurdish", fetch_kurdish_news(seen_ids))
     if AGENTS["telegram"]["enabled"]:
+        live_signals.set_agent("telegram")
         for ch in TELEGRAM_CHANNELS:
             add_collected("telegram_" + ch, "telegram",
                           fetch_telegram_public_channel(ch, seen_ids))
     media_last = state.get("last_apify_at")
     if AGENTS["facebook"]["enabled"]:
+        live_signals.set_agent("facebook")
         add_collected("facebook_apify", "facebook",
                       fetch_facebook_via_apify(seen_ids, state))
     # Keep at most one paid Actor invocation in each workflow. Government is
@@ -1626,6 +1669,7 @@ def run_agent():
             else:
                 save_publication_state(state)
         if PRIVATE_STORE is not None:
+            live_signals.set_agent("government")
             add_collected("government_apify", "government",
                           fetch_government_news(seen_ids, state, government_checkpoint))
         elif government_flag("GOVERNMENT_AGENT_ENABLED"):
@@ -1679,6 +1723,7 @@ def run_agent():
             outcome = "rejected_no_regional_match"
             print("Collection relevance rejected: " + source_key(candidate))
         intake_diagnostics.record_relevance(candidate, outcome, relevance_counts)
+        live_relevance(candidate, outcome.startswith("accepted_"), outcome)
         if outcome.startswith("accepted_"):
             accepted.append(candidate)
     print(f"Collection relevance: {len(accepted)}/{len(new_items)} candidates accepted.")
@@ -1718,6 +1763,7 @@ def run_agent():
             # old prepared drafts. Do not mark as seen: a later full article may
             # still become available from an authorized publisher source.
             print("International headline-only or short live update skipped: no full source evidence.")
+            live_signals.emit("rejected", item, reason="no_full_source_text")
             pending.remove(item)
             save_publication_state(state)
             continue
@@ -1773,6 +1819,7 @@ def run_agent():
             if sorani_quality.delivery_issue(title, body):
                 method = "original_pending_translation"
                 if TRANSLATE_FALLBACK_ENABLED and translation_failures < MAX_TRANSLATION_FAILURES:
+                    live_signals.emit("translating", item)
                     parts = []
                     for chunk in _translation_chunks(ground(body, item)):
                         if time.monotonic() - started >= 200:
@@ -1881,6 +1928,7 @@ def run_agent():
         item["prepared_text"] = rewritten_text
         item["prepared_method"] = method or "unknown"
         track_article(item, state, "ready", "دەق ئامادەی ناردنە")
+        live_signals.emit("ready", item, title=rewritten_text.get("title"))
         if INDEPENDENT_DISTRIBUTION:
             route = agent_config.for_item(AGENTS, item)
             destinations = ("pna",) if AGGREGATOR_SYNC_ONLY else route["destinations"]
@@ -2050,13 +2098,19 @@ def main():
     except Exception as exc:
         print("Private state initialization failed:", type(exc).__name__)
         raise RuntimeError("Encrypted JSON checkpoint unavailable; no publication attempted") from None
+    live_signals.start("news", PRIVATE_STORE.state, AGENTS)
+    completed = False
     try:
         run_agent()
+        completed = True
+        live_signals.finish(PRIVATE_STORE.state)
         # Review-only OCR runs after urgent delivery work; do not consume Gemini quota.
         if government_flag("GOVERNMENT_AGENT_ENABLED"):
             process_review_queue(PRIVATE_STORE.state, PRIVATE_STORE.durable_checkpoint)
         PRIVATE_STORE.release()
     finally:
+        if not completed:
+            live_signals.finish(failed=True)
         PRIVATE_STORE.close()
         PRIVATE_STORE = None
 

@@ -14,6 +14,7 @@ from urllib.parse import urlencode, urlparse
 import feedparser
 import requests
 from bs4 import BeautifulSoup
+import live_signals
 from international_article_text import enrich_international_item, can_read_full_article
 
 # Prefer publishers' own active feeds. Google News indexes Reuters/AP/CNN:
@@ -226,8 +227,9 @@ def _item(entry, spec, now):
     }
 
 
-def _fetch_feed_url(spec, feed_url, now, seen_ids, kind=None):
+def _fetch_feed_url(spec, feed_url, now, seen_ids, kind=None, errors=None):
     """Return matching public RSS entries; failures are isolated per feed."""
+    errors = errors if errors is not None else []
     label = spec["name"] + (" (index fallback)" if kind else "")
     try:
         response = requests.get(
@@ -236,13 +238,16 @@ def _fetch_feed_url(spec, feed_url, now, seen_ids, kind=None):
         )
         if response.status_code != 200:
             print(f"International feed {label}: HTTP {response.status_code}.")
+            errors.append(f"http_{response.status_code}")
             return []
         if len(response.content) > 2_000_000:
             print(f"International feed {label}: oversized feed skipped.")
+            errors.append("feed_too_large")
             return []
         feed = feedparser.parse(response.content)
         if not feed.entries:
             print(f"International feed {label}: zero entries.")
+            errors.append("feed_empty")
             return []
         active_spec = dict(spec, kind=kind or spec["kind"])
         found = []
@@ -256,15 +261,25 @@ def _fetch_feed_url(spec, feed_url, now, seen_ids, kind=None):
         return found
     except (requests.RequestException, ValueError, TypeError) as exc:
         print(f"International feed {label} unavailable ({type(exc).__name__}).")
+        errors.append(type(exc).__name__)
         return []
 
 
 def _fetch_source(spec, now, seen_ids):
-    matched = _fetch_feed_url(spec, spec["feed"], now, seen_ids)
+    with live_signals.checking(spec["name"], "international") as check:
+        errors = []
+        found = _read_source(spec, now, seen_ids, errors)
+        if errors and not found:
+            check.fail(errors[-1])
+        return found
+
+
+def _read_source(spec, now, seen_ids, errors):
+    matched = _fetch_feed_url(spec, spec["feed"], now, seen_ids, errors=errors)
     if not matched and spec.get("fallback_feed"):
         # Search-index backup if the official feed stalls or contains no
         # current Iraq/Iran-conflict stories. Only publisher-attributed hits.
-        return _fetch_feed_url(spec, spec["fallback_feed"], now, seen_ids, kind="google")
+        return _fetch_feed_url(spec, spec["fallback_feed"], now, seen_ids, kind="google", errors=errors)
     return matched
 
 
@@ -354,6 +369,7 @@ def fetch_international_news(seen_ids, now=None, state=None):
                 enriched = None
             if enriched is not None:
                 complete.append(enriched)
+                live_signals.emit("received", enriched, agent="international", source=item["source_name"])
                 health[item["source_name"]]["complete"] += 1
                 recent_failed.pop(item["id"], None)
             else:
