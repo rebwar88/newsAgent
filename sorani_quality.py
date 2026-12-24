@@ -7,7 +7,9 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 
-SORANI_CHARS = re.compile(r"[ئۆێەڕڵڤ]")
+# Letters Arabic does not have. ئ is left out: Arabic uses it too (رئيس, وسائل).
+# Older Kurdish text writes ە as ه plus a zero-width non-joiner.
+SORANI_CHARS = re.compile("[ۆێەڕڵڤ]|ه\u200c")
 ARABIC_SCRIPT = re.compile(r"[\u0600-\u06FF]")
 SCRIPT_WORDS = re.compile(r"[\u0600-\u06FF]+")
 LATIN_WORDS = re.compile(r"[A-Za-z]{3,}")
