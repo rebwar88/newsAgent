@@ -29,7 +29,7 @@ KEYWORDS = (
 COURTESY = ("پیرۆزبایی", "سەرەخۆشی", "تهنئة", "تعزية", "congratulations", "condolences", "تسلیت", "tebrik", "başsağlığı")
 STRONG = ("بڕیار", "فەرمان", "مووچە", "بودجە", "پشووی فەرمی", "قرار", "مرسوم", "رواتب", "الموازنة", "تحذير",
           "decision", "decree", "salary", "budget", "warning", "مصوبه", "دستور", "karar", "uyarı")
-HEALTH_FIELDS = ("actor", "checked_at", "status", "pages", "returned", "unseen", "http_status",
+HEALTH_FIELDS = ("actor", "lane", "checked_at", "status", "pages", "returned", "unseen", "http_status",
                  "error_type", "reserved_month_cents", "reserved_day_cents", "max_charge_usd",
                  "next_cursor", "max_items")
 MAX_CENTS = 1
@@ -38,6 +38,13 @@ MAX_REVIEW = 2000
 MAX_RECENT_IDS = 160
 DAILY_CENTS = 15
 MONTHLY_CENTS = 450
+# The provider charges per returned post and nothing for an empty answer, so frequent
+# checks of a few pages are cheap. Reserve MAX_CENTS first, then keep the actual cost.
+CENTS_PER_POST = 0.12
+FAST_MINUTES = 25
+# The rotation leaves this much of the day for the finance and prime minister pages.
+FAST_RESERVE_CENTS = 4
+BATCH_PAGES = 10
 
 
 def flag(name):
@@ -125,14 +132,16 @@ def stamp(value):
     return parsed
 
 
+def fixed_pages(sources):
+    """Finance and pages marked "always" have their own frequent check."""
+    return [k for k in sources if sources[k]["finance_priority"] or sources[k].get("always")][:BATCH_PAGES]
+
+
 def choose_batch(sources, pages, now, cursor):
-    """Always include finance and pages marked "always"; balance oldest attempts and recovery."""
-    finance = [k for k in sources if sources[k]["finance_priority"]]
-    width = 10 if len(finance) == 2 else 3
-    # At least one slot stays for the rotation, whatever the registry marks.
-    fixed = (finance + [k for k in sources if sources[k].get("always") and k not in finance])[:width-1]
+    """Rotate the ordinary pages; balance oldest attempts and recovery."""
+    fixed = fixed_pages(sources)
     ordinary = [k for k in sources if k not in fixed]
-    count = min(width - len(fixed), len(ordinary))
+    count = min(BATCH_PAGES, len(ordinary))
     rotated = ordinary[cursor % len(ordinary):] + ordinary[:cursor % len(ordinary)] if ordinary else []
     important = {"page:kurdistan","page:iraqipresidency.media","page:iraqgovspox","page:krg.moi.official",
                  "page:ministry.of.interior.iraq","page:mod.mil.iq","page:krg.mopa.official"}
@@ -151,7 +160,7 @@ def choose_batch(sources, pages, now, cursor):
     remaining = [k for k in rotated if k not in selected]
     remaining.sort(key=age, reverse=True)
     selected += remaining[:count-len(selected)]
-    return fixed + selected, (cursor+count) % len(ordinary) if ordinary else 0
+    return selected, (cursor+count) % len(ordinary) if ordinary else 0
 
 
 def safe_post(raw, key, source, now):
@@ -208,7 +217,10 @@ def fetch_government_news(seen, state, checkpoint, now=None):
     try:
         sources = registry()
         interval = max(100, min(1440, int(os.getenv("GOVERNMENT_APIFY_INTERVAL_MINUTES") or "120")))
-        previous = stamp(state.get("government_last_apify_at"))
+        previous_fast = stamp(state.get("government_last_fast_at"))
+        # Before the first fast check, the old single timestamp still belongs to the rotation.
+        previous = stamp(state.get("government_last_rotation_at") or
+                         (None if previous_fast else state.get("government_last_apify_at")))
         pages = state.setdefault("government_page_state", {})
         review = state.setdefault("government_review_queue", {})
         pending = state.setdefault("pending_items", [])
@@ -224,7 +236,10 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         # Do not shorten normal interval after a provider error; still honor budget.
         if recovery_count and state.get("government_apify_health",{}).get("status") == "ok":
             interval = min(interval, 100)
-        if previous and now-previous < timedelta(minutes=interval):
+        fixed = fixed_pages(sources)
+        fast_due = bool(fixed) and (not previous_fast or now-previous_fast >= timedelta(minutes=FAST_MINUTES))
+        rotation_due = len(sources) > len(fixed) and (not previous or now-previous >= timedelta(minutes=interval))
+        if sources and not fast_due and not rotation_due:
             return []
         ledger = state.get("government_apify_budget", {})
         if not isinstance(ledger, dict):
@@ -232,7 +247,7 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
         month_used = ledger.get("month_cents", 0) if ledger.get("month") == month else 0
         day_used = ledger.get("day_cents", 0) if ledger.get("day") == day else 0
-        if any(type(x) is not int or x < 0 for x in (month_used, day_used)):
+        if any(type(x) not in (int, float) or not 0 <= x < float("inf") for x in (month_used, day_used)):
             raise ValueError("invalid budget")
         cursor = state.get("government_apify_cursor", 0)
         if type(cursor) is not int or cursor < 0:
@@ -246,12 +261,22 @@ def fetch_government_news(seen, state, checkpoint, now=None):
     if len(review) >= MAX_REVIEW-8:
         health(state, now, "review_queue_full", review_pending=len(review))
         return []
+    if rotation_due and fixed and day_used + MAX_CENTS > DAILY_CENTS - FAST_RESERVE_CENTS:
+        rotation_due = False
+        if not fast_due:
+            return []
     if month_used + MAX_CENTS > MONTHLY_CENTS or day_used + MAX_CENTS > DAILY_CENTS:
         health(state, now, "budget_limit", reserved_month_cents=month_used, reserved_day_cents=day_used,
                recovery_pages=recovery_count, review_pending=len(review))
         return []
-    batch, next_cursor = choose_batch(sources,pages,now,cursor)
-    max_items = 8 if recovery_count or any(sources[k]["finance_priority"] for k in batch) else 5
+    # One request per run. When both are due, the fixed pages go first and the rotation next time.
+    if fast_due:
+        batch, next_cursor = fixed, cursor
+        state["government_last_fast_at"] = now.isoformat()
+    else:
+        batch, next_cursor = choose_batch(sources,pages,now,cursor)
+        state["government_last_rotation_at"] = now.isoformat()
+    max_items = 8
     # The external monitor can advance its cursor before our storage is durable.
     # Instead use a rolling 48-hour window and only skip locally checkpointed IDs.
     skip = list(dict.fromkeys(str(i) for k in batch for i in pages.get(k,{}).get("recent_ids",[])
@@ -263,7 +288,7 @@ def fetch_government_news(seen, state, checkpoint, now=None):
     state["government_apify_budget"] = {"month":month,"month_cents":month_used+MAX_CENTS,
                                          "day":day,"day_cents":day_used+MAX_CENTS}
     state["government_last_apify_at"] = now.isoformat()
-    metrics = {"pages":len(batch),"max_items":max_items,"max_charge_usd":MAX_CENTS/100,
+    metrics = {"lane":"fast" if fast_due else "rotation","pages":len(batch),"max_items":max_items,"max_charge_usd":MAX_CENTS/100,
                "reserved_month_cents":month_used+MAX_CENTS,"reserved_day_cents":day_used+MAX_CENTS}
     for k in batch:
         pages.setdefault(k,{})["last_attempt"] = now.isoformat()
@@ -288,6 +313,10 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         health(state,now,"request_error",error_type=type(exc).__name__,**metrics)
         checkpoint()
         return []
+    # Only a readable answer replaces the reservation; after an error the full amount stays counted.
+    actual=min(MAX_CENTS,len(rows)*CENTS_PER_POST)
+    state["government_apify_budget"].update(month_cents=round(month_used+actual,2),day_cents=round(day_used+actual,2))
+    metrics.update(reserved_month_cents=round(month_used+actual,2),reserved_day_cents=round(day_used+actual,2))
     items={}
     pending_ids={i.get("id") for i in pending if isinstance(i,dict)}
     returned_pages=set()
