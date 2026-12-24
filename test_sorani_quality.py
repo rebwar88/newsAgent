@@ -100,6 +100,12 @@ class DeliveryLinkTests(unittest.TestCase):
         self.assertIsNone(sorani_quality.delivery_issue(title, body + link))
         self.assertIsNotNone(sorani_quality.delivery_issue(title, body + " this english sentence stays untranslated"))
 
+    def test_arabic_with_hamza_is_not_taken_for_sorani(self):
+        arabic = "برئاسة معالي وزير العدل عقد مجلس رعاية القاصرين جلسته الاعتيادية في مقر الوزارة"
+        self.assertIsNotNone(sorani_quality.delivery_issue("فيديو/ رئيس الجمهورية يستقبل مستشار الأمن القومي", arabic))
+        old_spelling = "وه\u200cزیری شاره\u200cوانی پێشوازی له\u200c سه\u200cندیكای ئه\u200cندازیاران ده\u200cكات"
+        self.assertIsNone(sorani_quality.delivery_issue(old_spelling, old_spelling))
+
 
 if __name__ == "__main__":
     unittest.main()
