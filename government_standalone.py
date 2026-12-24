@@ -7,7 +7,7 @@ import tempfile
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
-from government_agent import fetch_government_news, registry, flag
+from government_agent import fetch_government_news, registry, release_waiting, flag
 from government_tags import classify, filtered
 from government_ocr import process_review_queue, review_decision
 
@@ -172,9 +172,12 @@ def main():
             collect(store)
         elif action == "direct":
             import json
+            from datetime import datetime, timezone
             from government_bridge import reconcile
             from government_public import scan
             errors = []
+            release_waiting(store.state, store.seen, datetime.now(timezone.utc))
+            store.durable_checkpoint()
             for task in (direct, scan):
                 try:
                     task(store)

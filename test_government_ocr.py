@@ -59,12 +59,13 @@ class OCRTests(unittest.TestCase):
         self.assertEqual(seen,{"fb:1"})
         self.assertEqual(state["government_review_queue"],{})
 
-    def test_short_caption_image_goes_to_review(self):
+    def test_short_caption_is_news_and_image_alone_goes_to_review(self):
         raw={"postId":"1","url":ROW["link"],"published_at":NOW.isoformat(),
              "message":"بيان رسمي بشأن رواتب الموظفين في كردستان العراق","image":IMG}
         status,item=gov.safe_post(raw,"page:mof.krg",{"name":"Finance","url":"https://www.facebook.com/MOF.KRG","finance_priority":True},NOW)
-        self.assertEqual(status,"review")
+        self.assertEqual(status,"news")
         self.assertEqual(item["image"],IMG)
+        self.assertEqual(gov.safe_post({**raw,"message":""},"page:mof.krg",{"name":"Finance","url":"https://www.facebook.com/MOF.KRG","finance_priority":True},NOW)[0],"review")
 
 if __name__=="__main__":
     unittest.main()

@@ -52,3 +52,8 @@ The newsroom supplied additional page links on 2026-12-09. The registry now cont
 - Finance pages and pages marked `"priority": "always"` (the prime minister's two pages) have their own request about every 30 minutes. The other pages rotate ten at a time every 100 to 120 minutes, so all of them get a turn in about 8 hours.
 - The provider charges per returned post and nothing for an empty answer. The ledger reserves one cent before a request and then keeps the actual cost; after an error the full cent stays counted.
 - Caps are unchanged: 15 cents a day and 450 cents a month, about 125 posts a day. The rotation stops at 11 cents so the frequent lane keeps the rest of the day. More posts than that need a larger Apify plan and a higher cap.
+
+
+## No approval step (2026-12-24)
+- The newsroom decided that government posts are sent without human approval. Any post with at least 30 characters of text goes to newsAgent; courtesy-only posts are still skipped. An image without usable text has nothing to translate and stays in the review queue; OCR text is still never published by itself.
+- Each direct check also releases waiting posts that have text and are at most 48 hours old. `GOV_WAITING` in the log gives the counts and ages.
