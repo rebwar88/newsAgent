@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from bs4 import BeautifulSoup
+import live_signals
 
 SITES = (
     {"name": "KNN", "url": "https://www.knnc.net/", "host": "knnc.net",
@@ -452,11 +453,21 @@ def _feed_candidates(spec, seen_ids, now):
     return items, links
 
 
-def _fetch_site(spec, seen_ids):
+def _fetch_site(spec, seen_ids, agent=None):
+    with live_signals.checking(spec["name"], agent) as check:
+        items, readable = _read_site(spec, seen_ids)
+        check.received(items)
+        if not readable:
+            check.fail("homepage_unavailable")
+        return items
+
+
+def _read_site(spec, seen_ids):
+    """Return (new reports, whether the site could be read)."""
     now = datetime.now(timezone.utc)
     items, candidates = _feed_candidates(spec, seen_ids, now)
     if len(items) >= MAX_NEW_READS_PER_SITE:
-        return items
+        return items, True
     homepage = _read_html(spec["url"], spec["host"])
     if homepage is None:
         print("Kurdish source " + spec["name"] + ": homepage unavailable or disallowed.")
@@ -500,7 +511,7 @@ def _fetch_site(spec, seen_ids):
             "title": title, "content": body, "link": url, "image": "",
         })
     print("Kurdish source " + spec["name"] + ": " + str(len(items)) + " complete new reports.")
-    return items
+    return items, homepage is not None or bool(items) or bool(candidates)
 
 
 def fetch_kurdish_news(seen_ids, sites=SITES):

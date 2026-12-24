@@ -11,6 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 import re
 import time
 
+import live_signals
+
 DESTINATIONS = ("telegram", "pna", "wordpress")
 TERMINAL = {"delivered", "disabled"}
 BLOCKED = {"uncertain", "manual_review"}
@@ -393,6 +395,9 @@ def drain_batch(state, senders, durable_checkpoint, max_per_destination=10, seco
                             stored[key] = deepcopy(value)
                     commit_progress()
 
+            live = {"agent": article_agent_key(local_job["article"]), "dest": dest,
+                    "title": local_job["prepared"].get("title")}
+            live_signals.emit("sending", ident, count=local_job["targets"][dest]["attempts"], **live)
             try:
                 outcome, reason, retry_after = sender(local_job, save_progress)
             except Exception as exc:
@@ -424,6 +429,9 @@ def drain_batch(state, senders, durable_checkpoint, max_per_destination=10, seco
                     state.setdefault("distribution_last_delivered", {})[dest] = target["delivered_at"]
                     _record_agent_delivery(state, local_job["article"], dest, target["delivered_at"])
                     counts[dest] += 1
+                live_signals.emit({"delivered": "delivered", "retry": "send_retry"}.get(outcome, "send_failed"),
+                                  ident, reason=None if outcome == "delivered" else reason,
+                                  count=target["attempts"], **live)
                 reason_token = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(reason))[:100] or "unknown"
                 print("DISTRIBUTION_RESULT", dest, outcome, "agent=" + article_agent_key(local_job["article"]),
                       "reason=" + reason_token)

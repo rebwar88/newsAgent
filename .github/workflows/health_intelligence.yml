@@ -100,6 +100,9 @@ jobs:
           HEALTH_STATE_KEY: ${{ secrets.HEALTH_STATE_KEY }}
           HEALTH_GEMINI_API_KEY: ${{ secrets.HEALTH_GEMINI_API_KEY || secrets.GEMINI_API_KEY }}
           HEALTH_REVIEW_ID: ${{ inputs.item_id }}
+          # Live page signals only; news still goes through newsAgent.
+          PAYAM_AGGREGATOR_INGEST_URL: ${{ secrets.PAYAM_AGGREGATOR_INGEST_URL }}
+          PAYAM_AGGREGATOR_INGEST_TOKEN: ${{ secrets.PAYAM_AGGREGATOR_INGEST_TOKEN }}
           HEALTH_REVIEWER: ${{ inputs.reviewer }}
           HEALTH_ACK_FLAGS: ${{ inputs.ack_flags }}
           TELEGRAM_BOT_TOKEN: ${{ inputs.operation == 'list' && secrets.TELEGRAM_BOT_TOKEN || '' }}

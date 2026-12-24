@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 import requests
 from bs4 import BeautifulSoup
+import live_signals
 from government_agent import registry, page_key, safe_post, MAX_REVIEW
 
 
@@ -56,33 +57,38 @@ def scan(store, count=5):
     found = added = 0
     for offset in range(min(count,len(sources))):
         key, source = sources[(cursor+offset)%len(sources)]
-        try:
-            with requests.get(source["url"],timeout=(3,6),stream=True,allow_redirects=False) as res:
-                if res.status_code!=200:
-                    print("GOV_FB",key,"http",res.status_code)
-                    continue
-                data = res.raw.read(2000001,decode_content=True)
-                if len(data)>2000000:
-                    print("GOV_FB",key,"oversize")
-                    continue
-            rows=list(parse_page(data,key,source,datetime.now(timezone.utc)))
-        except Exception as exc:
-            print("GOV_FB",key,type(exc).__name__)
-            continue
-        print("GOV_FB",key,"attributed_recent" if rows else "coverage_unknown",len(rows))
-        for kind,item in rows:
-            found += 1
-            uid = item["id"]
-            if uid in known or kind=="filtered":
+        with live_signals.checking(source.get("name") or key, "government") as check:
+            try:
+                with requests.get(source["url"],timeout=(3,6),stream=True,allow_redirects=False) as res:
+                    if res.status_code!=200:
+                        print("GOV_FB",key,"http",res.status_code)
+                        check.fail(f"http_{res.status_code}")
+                        continue
+                    data = res.raw.read(2000001,decode_content=True)
+                    if len(data)>2000000:
+                        print("GOV_FB",key,"oversize")
+                        check.fail("page_too_large")
+                        continue
+                rows=list(parse_page(data,key,source,datetime.now(timezone.utc)))
+            except Exception as exc:
+                print("GOV_FB",key,type(exc).__name__)
+                check.fail(type(exc).__name__)
                 continue
-            if kind=="news" and len(pending)<1992:
-                pending.append(item)
-            elif len(review)<MAX_REVIEW:
-                review[uid]={**item,"review_status":"needs_text_review"}
-            else:
-                raise RuntimeError("Government review full")
-            known.add(uid)
-            added += 1
+            print("GOV_FB",key,"attributed_recent" if rows else "coverage_unknown",len(rows))
+            for kind,item in rows:
+                found += 1
+                uid = item["id"]
+                if uid in known or kind=="filtered":
+                    continue
+                if kind=="news" and len(pending)<1992:
+                    pending.append(item)
+                    check.received([item])
+                elif len(review)<MAX_REVIEW:
+                    review[uid]={**item,"review_status":"needs_text_review"}
+                else:
+                    raise RuntimeError("Government review full")
+                known.add(uid)
+                added += 1
     state["public_fb_cursor"]=(cursor+count)%len(sources)
     store.durable_checkpoint()
     print("GOV_FB_PUBLIC attributed",found,"added",added)

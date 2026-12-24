@@ -11,6 +11,7 @@ import requests
 
 import health_review
 import health_state
+import live_signals
 from health_discovery import discover
 from health_editorial import annotate
 from health_fulltext import enrich
@@ -39,12 +40,16 @@ def collect(store, sources, fetch, now=None, deadline=None, enrich_limit=40):
     for source in health_state.due_sources(store.state, sources, now):
         if time.monotonic() >= deadline:
             break
-        rows, method, errors = discover(source, fetch)
-        for row in rows:
-            ident = health_state.add_item(store.state, row, now)
-            if ident:
-                added.append(ident)
-        health_state.record(store.state, source, now, len(rows), method, errors)
+        with live_signals.checking(source.get("name") or source["url"], "health") as check:
+            rows, method, errors = discover(source, fetch)
+            for row in rows:
+                ident = health_state.add_item(store.state, row, now)
+                if ident:
+                    added.append(ident)
+                    check.received([row], ident=lambda _: "health:" + ident)
+            health_state.record(store.state, source, now, len(rows), method, errors)
+            if method is None and any(not error.endswith(":empty") for error in errors):
+                check.fail(next(e for e in reversed(errors) if not e.endswith(":empty")))
     enrich_pending(store, fetch, deadline, enrich_limit)
     health_state.prune(store.state)
     store.durable_checkpoint()
@@ -145,8 +150,10 @@ def main(argv=None):
     start = time.monotonic()
     try:
         if args.action in ("run", "collect"):
+            live_signals.start("health")
             print("HEALTH_COLLECT new", collect(store, load_sources(args.config), Fetcher(),
                                                 deadline=start + RUN_SECONDS / 2))
+            live_signals.finish()
         if args.action == "run" and os.getenv("HEALTH_BRIDGE_ENABLED", "true").lower() == "true":
             print("HEALTH_TRANSLATE deferred to central NewsAgent")
         elif args.action in ("run", "translate"):
@@ -170,6 +177,7 @@ def main(argv=None):
         print("HEALTH_STATUS", json.dumps(summary(store.state)))
         store.release()
     finally:
+        live_signals.finish(failed=True)  # does nothing after a completed collection
         store.close()
 
 
