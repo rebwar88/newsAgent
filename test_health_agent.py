@@ -123,6 +123,26 @@ class DiscoveryTests(unittest.TestCase):
             self.assertIsNone(discovery.item(SOURCE, "html", TITLE, "https://example.org/" + path))
         self.assertTrue(discovery.item(SOURCE, "html", TITLE, "https://example.org/news/adverse-events-study"))
 
+    def test_site_pages_are_not_news(self):
+        for path in ("au/terms-and-conditions", "us/community-standards", "africa/privacy-policy/",
+                     "us/republishing-guidelines", "au/republishing-and-media", "us/resources-for-media",
+                     "who-we-are/privacy-and-terms", "news/contact-us", "about-us/facts-figures",
+                     "about/leadership.html", ""):
+            self.assertIsNone(discovery.item(SOURCE, "sitemap", TITLE, "https://example.org/" + path), path)
+        for path in ("the-privacy-policy-that-changed-health-apps-292234", "about-us/news/new-measles-campaign",
+                     "about/2026/new-measles-campaign", "news/contact-tracing-study-ends",
+                     "overdose-prevention/about-naloxone.html", "community/measles-outbreak-grows"):
+            self.assertTrue(discovery.item(SOURCE, "sitemap", TITLE, "https://example.org/" + path), path)
+
+    def test_sitemap_section_page_is_not_news(self):
+        xml = f"""<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+        <url><loc>https://example.org/news/environnement</loc><lastmod>{NOW.date()}</lastmod></url>
+        <url><loc>https://example.org/news/terms-and-conditions</loc><lastmod>{NOW.date()}</lastmod></url>
+        <url><loc>https://example.org/news/new-measles-campaign-begins</loc><lastmod>{NOW.date()}</lastmod></url></urlset>""".encode()
+        source = dict(SOURCE, sitemap_urls=["https://example.org/sitemap.xml"])
+        self.assertEqual([r["link"] for r in discovery.sitemap(source, Fake({"sitemap": xml}))],
+                         ["https://example.org/news/new-measles-campaign-begins"])
+
     def test_sitemap_needs_recent_date(self):
         xml = f"""<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
         <url><loc>https://example.org/news/new-measles-campaign-begins</loc><lastmod>{NOW.date()}</lastmod></url>
