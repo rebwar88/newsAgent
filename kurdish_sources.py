@@ -215,7 +215,10 @@ def _article_text(soup, strict=False, host=""):
             for br in root.select("br"):
                 br.replace_with("\n")
             if host == "sorani.anf-news.com":
-                parts = [p.get_text(" ", strip=True) for p in root.select("p") if not p.find_parent("article")]
+                # The opening and the story itself sit in separate boxes.
+                paragraphs = (root.select(".post-content p, .entry-content p")
+                              or [p for p in root.select("p") if not p.find_parent("article")])
+                parts = [p.get_text(" ", strip=True) for p in paragraphs]
                 body = "\n\n".join(dict.fromkeys(p for p in parts if len(p) >= 35))
             else:
                 parts = [p.get_text("\n", strip=True) for p in root.select("p") if len(p.get_text(strip=True)) >= 35]

@@ -3,6 +3,7 @@
 Only public pages of the publisher that supplied the link are read, robots.txt is
 respected at every step, and a page that cannot be read never loses the story.
 """
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -14,6 +15,15 @@ from kurdish_sources import _article_text, _host_matches, _read_html
 FULL_STORY_CHARS = 680
 MAX_PAGES_PER_WAVE = 16
 PAGE_READERS = 8
+# Where these publishers keep the story; other sites use the general reader.
+STORY_PARTS = {
+    "skynewsarabia.com": ".article-body",
+    "alsumaria.tv": ".LongDesc",
+    "baghdadtoday.news": ".news-details p",
+}
+NOT_STORY = "script, style, figure, figcaption, aside, button, iframe, .related, .share, .social, .tags"
+BREAK = "\x1e"  # a line break in the page source is not a paragraph
+BLOCKS = "p, div, li, h2, h3, h4, blockquote, br"
 # A page that does not answer is asked again for this long; after that the
 # short text is sent, because short news is better than none.
 WAIT_FOR_PAGE = timedelta(minutes=20)
@@ -32,11 +42,38 @@ def article_link(node, site):
     return ""
 
 
+def story_text(soup, selector):
+    """The text of the matched parts, one line per paragraph, with links kept inside their sentence."""
+    for bad in soup.select(NOT_STORY):
+        bad.decompose()
+    for block in soup.select(BLOCKS):
+        block.insert_before(BREAK)
+        block.insert_after(BREAK)
+    lines = []
+    for part in soup.select(selector):
+        for line in part.get_text().split(BREAK):
+            line = re.sub(r"\s+", " ", line).strip()
+            # An unfilled page template is not text of the story.
+            if line and "{{" not in line and line not in lines:
+                lines.append(line)
+    return "\n\n".join(lines)
+
+
 def read_article(url):
     host = publisher_host(url)
     soup = _read_html(url, host) if host else None
+    if soup and host in STORY_PARTS:
+        return story_text(soup, STORY_PARTS[host])
     found = _article_text(soup, strict=True, host=host) if soup else None
     return found[1] if found else ""
+
+
+def with_opening(lead, text):
+    """Many pages keep the opening sentence apart from the body; put it back when it is missing."""
+    lead = re.sub(r"\s+", " ", lead).strip()
+    if text and lead[:40] not in re.sub(r"\s+", " ", text):
+        return lead + "\n\n" + text
+    return text
 
 
 def _expired(item, now):
@@ -63,6 +100,8 @@ def complete(pending, skip=(), now=None):
         texts = list(pool.map(read, batch))
     waiting, full, sent_short = {item["id"] for item in later}, 0, 0
     for item, text in zip(batch, texts):
+        if item.get("source_type") != "telegram":
+            text = with_opening(item["content"], text)
         if len(text) > len(item["content"]):
             item["content"] = text
             full += 1

@@ -7,6 +7,7 @@ from bs4 import BeautifulSoup
 import agent_config
 import full_stories
 import main
+from kurdish_sources import _article_text
 
 NOW = datetime(2026, 12, 26, 20, 0, tzinfo=timezone.utc)
 FULL = "The minister said the talks in Baghdad will go on tomorrow. " * 20
@@ -22,8 +23,14 @@ class FullStoryTests(unittest.TestCase):
         item = lead()
         with patch.object(full_stories, "read_article", return_value=FULL):
             self.assertEqual(full_stories.complete([item], now=NOW), set())
-        self.assertEqual(item["content"], FULL)
+        self.assertEqual(item["content"], "Only the opening.\n\n" + FULL)
         self.assertNotIn("full_story_url", item)
+
+    def test_opening_already_on_the_page_is_not_repeated(self):
+        item = lead(content="The minister  said the talks in Baghdad will go on tomorrow.")
+        with patch.object(full_stories, "read_article", return_value=FULL):
+            full_stories.complete([item], now=NOW)
+        self.assertEqual(item["content"], FULL)
 
     def test_unread_page_waits_and_then_sends_the_lead(self):
         item = lead()
@@ -51,6 +58,21 @@ class FullStoryTests(unittest.TestCase):
             text = full_stories.read_article("https://www.example.org/1")
         read.assert_called_once_with("https://www.example.org/1", "example.org")
         self.assertEqual(len(text.split("\n\n")), 12)
+
+    def test_story_keeps_its_links_and_short_lines(self):
+        page = BeautifulSoup("""<article><p class="article-summary">The opening.</p><div class="article-body"><p>Said <a href="/x">the
+            ministry</a> today.</p><p>Short.</p><figure><figcaption>Photo</figcaption></figure></div></article>
+            <article><div class="article-body"><p>{{::article.body}}</p></div></article>""", "html.parser")
+        with patch.object(full_stories, "_read_html", return_value=page):
+            self.assertEqual(full_stories.read_article("https://www.skynewsarabia.com/world/1"),
+                             "Said the ministry today.\n\nShort.")
+
+    def test_anf_story_is_read_beyond_its_opening(self):
+        opening, rest = "The opening sentence of the story. " * 5, "What the organisations reported next. " * 5
+        page = BeautifulSoup(f"""<h1>A headline of the story</h1><section id="page-article"><article><div class="post-content">
+            <p>{opening}</p></div></article><article><div class="entry-content"><p>{rest}</p></div></article></section>""", "html.parser")
+        _, body = _article_text(page, strict=True, host="sorani.anf-news.com")
+        self.assertEqual(body, opening.strip() + "\n\n" + rest.strip())
 
     def test_only_links_to_the_channels_own_site_are_followed(self):
         post = BeautifulSoup('<div><a href="https://other.org/1">x</a><a href="https://example.org/">home</a>'
