@@ -1606,6 +1606,8 @@ def sync_pending_aggregator_news(state, new_items):
 
 
 MAX_TRANSLATION_FAILURES = 3  # per wave
+TRANSLATORS = 4      # requests to the free translation service at the same time
+TRANSLATE_AHEAD = 8  # stories translated together
 TRANSLATION_HOLD = timedelta(minutes=15)
 
 
@@ -1849,12 +1851,59 @@ class PreparationRun:
         self.preparation = {}
         self.translation_failures = 0
         self.untranslated = set()
+        self.translations = {}
+        self.translated_ahead = set()
+
+    def translate(self, text):
+        return self.translations.get(text) or translate_to_sorani(text)
 
     def retry_failed_translations(self):
         """Let the next wave try again what the translation service did not answer."""
         self.attempted -= self.untranslated
         self.untranslated = set()
         self.translation_failures = 0
+
+
+def upcoming_translations(pending, state, attempted, count):
+    """The next stories in queue order that still need the translation service."""
+    ahead, picked = {"source_turns": dict(state.get("source_turns", {}))}, []
+    skipped = set(attempted)
+    while len(picked) < count:
+        item = choose_pending(pending, ahead, skipped)
+        if item is None:
+            break
+        skipped.add(item["id"])
+        turns = ahead["source_turns"]
+        turns[source_key(item)] = max(turns.values(), default=0) + 1
+        title, body = str(item.get("title") or "").strip(), str(item.get("content") or "").strip()
+        if (not body or not (item.get("health_inbox") or has_complete_international_evidence(item))
+                or not sorani_quality.delivery_issue(title or headline_from_body(body), body)
+                or editorial.find_duplicate(editorial.fingerprint(item.get("title", "") + "\n" + item["content"], "raw"),
+                                            state, "raw")):
+            continue
+        picked.append(item)
+    return picked
+
+
+def translate_ahead(run, items):
+    """Translate several stories at once; what fails is tried again in the story's own turn."""
+    texts = []
+    for item in items:
+        run.translated_ahead.add(item["id"])
+        body = str(item.get("content") or "").strip()
+        texts.extend(_translation_chunks(ground(body, item)))
+        texts.append(ground(str(item.get("title") or "").strip() or headline_from_body(body), item))
+    texts = [text for text in dict.fromkeys(texts) if text not in run.translations]
+    def translate(text):
+        # When the service stops answering, do not queue up behind its timeouts.
+        return None if TRANSLATE_SERVICE_FAILED else translate_to_sorani(text)
+
+    with ThreadPoolExecutor(max_workers=TRANSLATORS) as pool:
+        for text, translated in zip(texts, pool.map(translate, texts)):
+            if translated:
+                run.translations[text] = translated
+    # Only a failure in the story's own turn counts against the service.
+    globals()["TRANSLATE_SERVICE_FAILED"] = False
 
 
 def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
@@ -1929,16 +1978,19 @@ def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
                 method = "original_pending_translation"
                 if TRANSLATE_FALLBACK_ENABLED and run.translation_failures < MAX_TRANSLATION_FAILURES:
                     live_signals.emit("translating", item)
+                    if item["id"] not in run.translated_ahead and time.monotonic() - started < 200:
+                        translate_ahead(run, [item] + upcoming_translations(
+                            pending, state, attempted | run.translated_ahead, TRANSLATE_AHEAD - 1))
                     parts = []
                     for chunk in _translation_chunks(ground(body, item)):
-                        if time.monotonic() - started >= 200:
+                        if time.monotonic() - started >= 200 and chunk not in run.translations:
                             parts.append(None)
                             break
-                        part = translate_to_sorani(chunk)
+                        part = run.translate(chunk)
                         parts.append(part)
                         if not part:
                             break
-                    translated_title = translate_to_sorani(ground(title, item)) if all(parts) else None
+                    translated_title = run.translate(ground(title, item)) if all(parts) else None
                     if translated_title and parts and all(parts):
                         translated_body = "\n\n".join(parts)
                         if sorani_quality.delivery_issue(translated_title, translated_body, "translation"):
