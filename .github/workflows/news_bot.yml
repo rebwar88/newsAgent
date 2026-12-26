@@ -27,6 +27,11 @@ on:
         required: false
         default: false
         type: boolean
+      moves:
+        description: "Set by the round itself: how many runners could not reach PNA before this one"
+        required: false
+        default: "0"
+        type: string
 
 permissions:
   contents: write
@@ -87,13 +92,48 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
     steps:
+      # Some GitHub runners cannot reach PNA and the dashboard at all. Such a round is handed
+      # to a new runner, twice at most, so an outage of PNA itself does not stop Telegram.
+      - name: Check that this runner reaches PNA
+        id: reach
+        continue-on-error: true
+        env:
+          PNA_URL: ${{ secrets.PAYAM_AGGREGATOR_INGEST_URL }}
+          MOVES: ${{ inputs.moves || '0' }}
+          SYNC_ONLY: ${{ inputs.aggregator_sync_only || 'false' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$PNA_URL" ] || exit 0
+          origin=$(printf '%s' "$PNA_URL" | cut -d/ -f1-3)
+          for attempt in 1 2 3; do
+            # Any HTTP answer counts; only a missing connection does not.
+            if curl -s -o /dev/null --connect-timeout 5 --max-time 15 "$origin/"; then
+              echo "PNA_REACHABLE attempt=$attempt"
+              exit 0
+            fi
+            sleep 2
+          done
+          if [ "$MOVES" != 0 ] && [ "$MOVES" != 1 ]; then
+            echo "PNA_UNREACHABLE moves=$MOVES, continuing here"
+            exit 0
+          fi
+          gh workflow run news_bot.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f after_intake=true -f aggregator_sync_only="$SYNC_ONLY" -f moves=$((MOVES + 1))
+          echo "PNA_UNREACHABLE moves=$MOVES, handed to a new runner"
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout Repository
+        if: steps.reach.outputs.moved != 'true'
         uses: actions/checkout@v4
         with:
           ref: main
 
       - name: Guard encrypted JSON migration
+        if: steps.reach.outputs.moved != 'true'
         id: state_guard
         env:
           JSON_ENABLED: ${{ vars.INDEPENDENT_DISTRIBUTION_ENABLED }}
@@ -106,20 +146,23 @@ jobs:
           fi
 
       - name: Set up Python
+        if: steps.reach.outputs.moved != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
 
       - name: Install Dependencies
+        if: steps.reach.outputs.moved != 'true'
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: Install encrypted JSON dependency
+        if: steps.reach.outputs.moved != 'true'
         run: pip install -r requirements-json.txt
 
       - name: Install offline government OCR
-        if: vars.INDEPENDENT_DISTRIBUTION_ENABLED == 'true' && vars.GOVERNMENT_AGENT_ENABLED == 'true'
+        if: steps.reach.outputs.moved != 'true' && vars.INDEPENDENT_DISTRIBUTION_ENABLED == 'true' && vars.GOVERNMENT_AGENT_ENABLED == 'true'
         continue-on-error: true
         run: |
           sudo apt-get update -qq
@@ -128,9 +171,11 @@ jobs:
           tesseract --list-langs
 
       - name: Validate Python syntax
+        if: steps.reach.outputs.moved != 'true'
         run: python -m py_compile main.py agent_config.py run_and_report.py dashboard_export.py government_ocr.py
 
       - name: Execute News Automation Script
+        if: steps.reach.outputs.moved != 'true'
         env:
           PUBLISH_ENABLED: "true"
           INDEPENDENT_DISTRIBUTION_ENABLED: ${{ vars.INDEPENDENT_DISTRIBUTION_ENABLED }}
