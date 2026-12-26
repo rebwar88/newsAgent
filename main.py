@@ -1617,6 +1617,12 @@ def telegram_delivery_interval(count, urgent):
     return 8 if urgent else 12
 
 
+def final_delivery_seconds(elapsed):
+    """Telegram needs seconds between stories: a quick round gives it the time left
+    before the next one starts. An empty queue ends the round at once."""
+    return max(10, min(90, 430 - elapsed), min(170, 265 - elapsed))
+
+
 def live_relevance(item, accepted, outcome):
     """A rejected story is collected again every round; report its rejection once."""
     if accepted:
@@ -1770,7 +1776,7 @@ def run_agent():
     save_seen_ids(seen_ids)
     save_publication_state(state)
     if INDEPENDENT_DISTRIBUTION:
-        run_distribution(state, seen_ids, seconds=max(10, min(90, 430 - (time.monotonic() - started))))
+        run_distribution(state, seen_ids, seconds=final_delivery_seconds(time.monotonic() - started))
         print("PREPARATION_HELD " + json.dumps(run.preparation, sort_keys=True))
         print(f"Completed run. Prepared {run.processed} articles for independent delivery.")
     else:
