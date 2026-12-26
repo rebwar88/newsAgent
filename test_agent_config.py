@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
@@ -94,17 +95,20 @@ class ConfigTests(unittest.TestCase):
 
 class PipelineTests(unittest.TestCase):
     def run_agent(self, rows, agents):
+        return self.run_store(rows, agents).state.get("distribution_outbox", {})
+
+    def run_store(self, rows, agents, **replaced):
         store = Mock(state={}, seen=set())
         empty = {name: Mock(return_value=[]) for name in (
             "fetch_krg_finance", "fetch_telegram_public_channel", "fetch_rss_news", "fetch_direct_government",
             "fetch_international_news", "fetch_kurdish_news", "fetch_facebook_via_apify", "fetch_government_news")}
         with patch.multiple(main, PRIVATE_STORE=store, INDEPENDENT_DISTRIBUTION=True, PUBLISH_ENABLED=True,
-                            AGGREGATOR_SYNC_ONLY=False, AGENTS=agents, run_distribution=Mock(), **empty), \
+                            AGGREGATOR_SYNC_ONLY=False, AGENTS=agents, **{"run_distribution": Mock(), **empty, **replaced}), \
                 patch.object(main, "collect_configured_agent", return_value=rows), \
                 patch.object(main.health_bridge, "receive", return_value=rows if "sports" not in agents else []), \
                 patch.dict(os.environ, {"HEALTH_BRIDGE_ENABLED": "true"}):
             main.run_agent()
-        return store.state.get("distribution_outbox", {})
+        return store
 
     def item(self, **extra):
         body = "یانەکە لە یاری کۆتاییدا سەرکەوتنێکی گەورەی بەدەست هێنا و پلەی یەکەمی مسۆگەر کرد. " * 3
@@ -139,6 +143,45 @@ class PipelineTests(unittest.TestCase):
         row = self.item(title="", content="🔴\nThe club won the final match. " * 6)
         with patch.object(main, "translate_to_sorani", side_effect=lambda value: value):
             self.assertEqual(self.run_agent([row], load([SPORTS])[0]), {})
+
+    def test_quick_stories_do_not_wait_for_international_pages(self):
+        finish = threading.Event()
+        drained = []
+
+        def slow_international(seen, state=None):
+            self.assertTrue(finish.wait(10), "quick stories waited for the international pages")
+            state["last_international_poll_at"] = "2026-12-26T00:00:00+00:00"
+            return []
+
+        def distribute(state, seen, **kwargs):
+            drained.append((sorted(state.get("distribution_outbox", {})), kwargs.get("max_per_destination")))
+            if state.get("distribution_outbox"):
+                finish.set()
+
+        agents = {**load([SPORTS])[0], "international": agent_config.load()[0]["international"]}
+        store = self.run_store([self.item()], agents, fetch_international_news=slow_international,
+                               run_distribution=distribute)
+        self.assertEqual(drained[1], (["one"], {"telegram": 0, "pna": 25, "wordpress": 25}))
+        self.assertEqual(store.state["last_international_poll_at"], "2026-12-26T00:00:00+00:00")
+
+    def test_failed_translation_is_tried_again_in_the_same_round(self):
+        row = self.item(title="", content="The club won the final match. " * 6)
+        translated, calls = self.item()["content"].strip(), []
+
+        def translate(text):
+            calls.append(text)
+            if len(calls) == 1:
+                main.TRANSLATE_SERVICE_FAILED = True
+                return None
+            return translated
+
+        with patch.object(main, "translate_to_sorani", side_effect=translate):
+            self.assertIn("one", self.run_agent([row], load([SPORTS])[0]))
+
+    def test_story_the_translator_keeps_failing_on_waits_behind_the_others(self):
+        rows = [self.item(id="bad", translation_failures=2), self.item(id="good")]
+        self.assertEqual(main.choose_pending(rows, {}, set())["id"], "good")
+        self.assertEqual(main.choose_pending(rows, {}, {"good"})["id"], "bad")
 
     def test_health_goes_only_to_pna(self):
         job = self.run_agent([self.item(health_inbox=True, agent_key="health", source_type="health")],

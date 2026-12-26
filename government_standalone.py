@@ -160,6 +160,16 @@ def direct(store):
         raise RuntimeError("No readable Telegram channels; coverage unknown")
 
 
+def report_new_posts(before, state):
+    """Tell the workflow whether a delivery round is worth starting now."""
+    added = {row["id"] for row in state["pending_items"]} - before
+    target = os.getenv("GITHUB_OUTPUT")
+    if target:
+        with open(target, "a", encoding="utf-8") as output:
+            output.write("new_posts=" + ("true" if added else "false") + "\n")
+    return len(added)
+
+
 def main():
     action = os.getenv("GOV_ACTION", "test")
     if action == "test":
@@ -171,6 +181,7 @@ def main():
     key = os.environ["GOVERNMENT_STATE_KEY"]
     store = isolated_storage().GitJsonState(key, bootstrap=action in ("collect","direct"))
     failed = True
+    before = {row["id"] for row in store.state["pending_items"]}
     if action in ("collect", "direct"):
         live_signals.start("government")
         live_signals.set_agent("government")
@@ -227,6 +238,9 @@ def main():
         if not store.failed:
             print("GOV_TAGS", classify(store.state))
             store.release()
+            if action in ("collect", "direct"):
+                # Only after release: the posts must be stored before a round reads them.
+                report_new_posts(before, store.state)
         store.close()
 
 

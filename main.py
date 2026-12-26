@@ -3,6 +3,7 @@ import calendar
 import json
 import hashlib
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import html
 import re
 from urllib.parse import urlparse
@@ -21,7 +22,7 @@ from government_tags import tag as tag_government
 import sorani_quality
 import distribution_engine as distribution
 from distribution_transports import send_json as send_distribution_json, agent_metadata
-from international_sources import fetch_international_news
+from international_sources import fetch_international_news, international_snapshot, INTERNATIONAL_STATE_KEYS
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
 import agent_config
@@ -697,15 +698,16 @@ TRANSLATE_FALLBACK_ENABLED = os.getenv("TRANSLATE_FALLBACK_ENABLED", "true").low
 TRANSLATE_ENDPOINT = "https://translate.googleapis.com/translate_a/single"
 SORANI_LETTERS = r"[ئۆێەڕڵڤ]"
 
+TRANSLATE_RETRY_SECONDS = (2, 5)
 TRANSLATE_SERVICE_FAILED = False  # set when the free translation service itself is unreachable
 
 def translate_to_sorani(text):
     """Free machine translation to Sorani (no Gemini, no API key). Returns None on any failure."""
     global TRANSLATE_SERVICE_FAILED
     params = {"client": "gtx", "sl": "auto", "tl": "ckb", "dt": "t"}
-    for attempt in range(2):
+    for attempt in range(1 + len(TRANSLATE_RETRY_SECONDS)):
         try:
-            res = requests.post(TRANSLATE_ENDPOINT, params=params, data={"q": text}, timeout=15,
+            res = requests.post(TRANSLATE_ENDPOINT, params=params, data={"q": text}, timeout=10,
                                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
             if not res.ok:
                 print(f"Translation service HTTP {res.status_code}.")
@@ -716,8 +718,8 @@ def translate_to_sorani(text):
                     return restore_months(text, translated)
         except (requests.RequestException, ValueError, IndexError, TypeError) as exc:
             print(f"Translation attempt {attempt + 1} failed ({type(exc).__name__}).")
-        if attempt == 0:
-            time.sleep(3)
+        if attempt < len(TRANSLATE_RETRY_SECONDS):
+            time.sleep(TRANSLATE_RETRY_SECONDS[attempt])
     TRANSLATE_SERVICE_FAILED = True
     return None
 
@@ -1251,6 +1253,11 @@ def choose_pending(items, state, attempted, now=None):
                   and isinstance(item["telegram_delivery"].get("sent"), int) and item["telegram_delivery"].get("sent") > 0]
     if unfinished:
         return unfinished[0]
+    # A story the translation service failed on waits behind the others, so it
+    # cannot use up the few failures allowed per round and block every story.
+    untried = [item for item in available if not item.get("translation_failures")]
+    if untried:
+        available = untried
     # Verified finance statements precede ordinary source turns in both modes.
     finance = [item for item in available if finance_priority(item)]
     if finance:
@@ -1557,7 +1564,7 @@ def sync_pending_aggregator_news(state, new_items):
 
 
 
-MAX_TRANSLATION_FAILURES = 3
+MAX_TRANSLATION_FAILURES = 3  # per wave
 TRANSLATION_HOLD = timedelta(minutes=15)
 
 
@@ -1596,7 +1603,6 @@ def run_agent():
         if not AGGREGATOR_SYNC_ONLY:
             retry_pending_dashboard_news(state)
     # Collectors remain unchanged; this wrapper records safe aggregate counts only.
-    pending_before = len(state.get("pending_items", []))
     new_items = []
     collection_counts = {}
     source_counts = {}
@@ -1611,6 +1617,15 @@ def run_agent():
 
     if AGENT_CONFIG_ERRORS:
         print("AGENT_CONFIG_ERROR " + " ".join(AGENT_CONFIG_ERRORS))
+    # International pages take about a minute. They are read beside the quick
+    # sources, on a private copy of their state, so no other story waits for them.
+    international = None
+    if AGENTS["international"]["enabled"]:
+        international_state = international_snapshot(state)
+        international_pool = ThreadPoolExecutor(max_workers=1)
+        international = international_pool.submit(
+            fetch_international_news, frozenset(seen_ids), state=international_state)
+        international_pool.shutdown(wait=False)
     # Specialist agents first: when two agents share a source, the story keeps
     # the specialist identity because the queue retains the first copy of an ID.
     for agent in agent_config.custom_agents(AGENTS):
@@ -1641,18 +1656,34 @@ def run_agent():
     if AGENTS["news_collection"]["enabled"]:
         live_signals.set_agent("news_collection")
         add_collected("rss", "news_collection", fetch_rss_news(seen_ids))
-    if AGENTS["international"]["enabled"]:
-        live_signals.set_agent("international")
-        add_collected("international", "international",
-                      fetch_international_news(seen_ids, state=state))
     if AGENTS["kurdish"]["enabled"]:
         live_signals.set_agent("kurdish")
         add_collected("kurdish", "kurdish", fetch_kurdish_news(seen_ids))
     if AGENTS["telegram"]["enabled"]:
         live_signals.set_agent("telegram")
-        for ch in TELEGRAM_CHANNELS:
-            add_collected("telegram_" + ch, "telegram",
-                          fetch_telegram_public_channel(ch, seen_ids))
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            pages = list(pool.map(lambda ch: fetch_telegram_public_channel(ch, seen_ids), TELEGRAM_CHANNELS))
+        for ch, rows in zip(TELEGRAM_CHANNELS, pages):
+            add_collected("telegram_" + ch, "telegram", rows)
+
+    run = PreparationRun(started)
+    skips = dict(collection_skips, international="next_wave", facebook_apify="next_wave")
+    pending = accept_collected(state, seen_ids, new_items, collection_counts, source_counts, skips)
+    # A full queue must leave time for the international stories that follow.
+    prepare_pending(state, seen_ids, pending, run, prepare_budget=150)
+    if INDEPENDENT_DISTRIBUTION:
+        # PNA and the dashboard take a story at once. Telegram needs seconds
+        # between posts, so its lane runs once, at the end of the round.
+        run_distribution(state, seen_ids, seconds=25,
+                         max_per_destination={"telegram": 0, "pna": 25, "wordpress": 25})
+
+    new_items = []
+    run.retry_failed_translations()
+    if international is not None:
+        rows = international.result()
+        state.update({key: international_state[key] for key in INTERNATIONAL_STATE_KEYS
+                      if key in international_state})
+        add_collected("international", "international", rows)
     media_last = state.get("last_apify_at")
     if AGENTS["facebook"]["enabled"]:
         live_signals.set_agent("facebook")
@@ -1687,6 +1718,21 @@ def run_agent():
         intake_diagnostics.record_collection([], "government_apify", "government",
                                              collection_counts, source_counts)
 
+    pending = accept_collected(state, seen_ids, new_items, collection_counts, source_counts, collection_skips)
+    prepare_pending(state, seen_ids, pending, run)
+    save_seen_ids(seen_ids)
+    save_publication_state(state)
+    if INDEPENDENT_DISTRIBUTION:
+        run_distribution(state, seen_ids, seconds=max(10, min(90, 430 - (time.monotonic() - started))))
+        print("PREPARATION_HELD " + json.dumps(run.preparation, sort_keys=True))
+        print(f"Completed run. Prepared {run.processed} articles for independent delivery.")
+    else:
+        print(f"Completed run. Processed {run.processed} articles.")
+
+
+def accept_collected(state, seen_ids, new_items, collection_counts, source_counts, collection_skips):
+    """Check relevance of newly collected stories and add the accepted ones to the queue."""
+    pending_before = len(state.get("pending_items", []))
     collected_count = len(new_items)
     print("INTAKE_COLLECTION_COUNTS " + json.dumps({
         "collectors": collection_counts, "sources": source_counts,
@@ -1745,16 +1791,34 @@ def run_agent():
     save_publication_state(state)
     print(f"Found {len(new_items)} new items.")
     print(f"Pending queue: {len(pending)} articles.")
+    return pending
+
+
+class PreparationRun:
+    """What the waves of one round share: time budget, attempts and held counts."""
+    def __init__(self, started):
+        self.started = started
+        self.processed = 0
+        self.gemini_attempted = False
+        self.attempted = set()
+        self.preparation = {}
+        self.translation_failures = 0
+        self.untranslated = set()
+
+    def retry_failed_translations(self):
+        """Let the next wave try again what the translation service did not answer."""
+        self.attempted -= self.untranslated
+        self.untranslated = set()
+        self.translation_failures = 0
+
+
+def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
+    """Prepare queued stories in Sorani and hand them to the delivery queue."""
     # Spread publications within a five-minute trigger window. Leave time for
     # telemetry and the state commit; never increase Gemini calls with backlog.
-    processed_count = 0
-    gemini_attempted = False
-    attempted = set()
-    preparation = {}
-    translation_failures = 0
+    started, attempted, preparation = run.started, run.attempted, run.preparation
     prepare_limit = 60 if INDEPENDENT_DISTRIBUTION else MAX_POSTS_PER_RUN
-    prepare_budget = 240
-    while processed_count < prepare_limit and time.monotonic() - started < prepare_budget:
+    while run.processed < prepare_limit and time.monotonic() - started < prepare_budget:
         item = choose_pending(pending, state, attempted)
         if item is None:
             break
@@ -1818,7 +1882,7 @@ def run_agent():
             method = "source"
             if sorani_quality.delivery_issue(title, body):
                 method = "original_pending_translation"
-                if TRANSLATE_FALLBACK_ENABLED and translation_failures < MAX_TRANSLATION_FAILURES:
+                if TRANSLATE_FALLBACK_ENABLED and run.translation_failures < MAX_TRANSLATION_FAILURES:
                     live_signals.emit("translating", item)
                     parts = []
                     for chunk in _translation_chunks(ground(body, item)):
@@ -1842,12 +1906,13 @@ def run_agent():
                         method = "translation"
                     if TRANSLATE_SERVICE_FAILED:
                         globals()["TRANSLATE_SERVICE_FAILED"] = False
-                        translation_failures += 1
+                        run.translation_failures += 1
+                        item["translation_failures"] = item.get("translation_failures", 0) + 1
                         preparation["translation_service_failed"] = preparation.get("translation_service_failed", 0) + 1
         else:
-            if not rewritten_text and not gemini_attempted and gemini_slot_available(state, now):
+            if not rewritten_text and not run.gemini_attempted and gemini_slot_available(state, now):
                 track_article(item, state, "waiting_gemini", "هەڵبژێردراوە بۆ داڕشتنەوە بە Gemini", "gemini")
-                gemini_attempted = True
+                run.gemini_attempted = True
                 state["last_gemini_at"] = now.isoformat()
                 save_publication_state(state)
                 try:
@@ -1912,6 +1977,8 @@ def run_agent():
                 item["translation_holds"] = item.get("translation_holds", 0) + 1
                 item["progress"]["eligible_at"] = (
                     now + min(item["translation_holds"], 4) * TRANSLATION_HOLD).isoformat()
+            elif method == "original_pending_translation":
+                run.untranslated.add(item["id"])
             print("TRANSLATION_HELD", item["id"], issue)
             save_publication_state(state)
             continue
@@ -1953,7 +2020,7 @@ def run_agent():
                 seen_ids.add(item["id"])
                 pending.remove(item)
                 PRIVATE_STORE.checkpoint()
-            processed_count += 1
+            run.processed += 1
             print("Prepared article staged for independent destinations.")
             continue
         if AGGREGATOR_SYNC_ONLY or method == "original_pending_translation" or item.get("health_inbox"):
@@ -2022,17 +2089,8 @@ def run_agent():
         turns[source_key(item)] = max(turns.values(), default=0) + 1
         save_seen_ids(seen_ids)
         save_publication_state(state)
-        processed_count += 1
+        run.processed += 1
         print("Prepared article synchronized to PayamNewsAggregator." if AGGREGATOR_SYNC_ONLY else "Successfully published!")
-
-    save_seen_ids(seen_ids)
-    save_publication_state(state)
-    if INDEPENDENT_DISTRIBUTION:
-        run_distribution(state, seen_ids, seconds=max(10, min(90, 430 - (time.monotonic() - started))))
-        print("PREPARATION_HELD " + json.dumps(preparation, sort_keys=True))
-        print(f"Completed run. Prepared {processed_count} articles for independent delivery.")
-    else:
-        print(f"Completed run. Processed {processed_count} articles.")
 
 
 def independent_telegram_sender(job, checkpoint):

@@ -8,10 +8,17 @@ from unittest.mock import patch, Mock
 from cryptography.fernet import Fernet
 import main
 import government_bridge as bridge
-from government_standalone import isolated_storage
+from government_standalone import isolated_storage, report_new_posts
 
 
 class Bridge(unittest.TestCase):
+    def test_workflow_is_told_only_about_new_posts(self):
+        state = {"pending_items": [{"id": "old"}, {"id": "new"}]}
+        for before, expected in (({"old"}, "new_posts=true\n"), ({"old", "new", "gone"}, "new_posts=false\n")):
+            with tempfile.NamedTemporaryFile("r") as output, patch.dict(os.environ, {"GITHUB_OUTPUT": output.name}):
+                report_new_posts(before, state)
+                self.assertEqual(output.read(), expected)
+
     def setUp(self):
         self.now = datetime.now(timezone.utc)
         self.item = dict(id="gov-tg:mofiraq/5850", source="Finance", source_type="telegram",
