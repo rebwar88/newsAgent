@@ -36,7 +36,7 @@ class ConfigTests(unittest.TestCase):
         for key in agent_config.BUILTIN:
             expected = {"pna"} if key == "health" else set(de.DESTINATIONS)
             self.assertEqual(set(agents[key]["destinations"]), expected, key)
-        self.assertEqual(len(agent_config.channels(agents["telegram"])), 20)
+        self.assertEqual(len(agent_config.channels(agents["telegram"])), 18)
 
     def test_shipped_sources_are_listed_once(self):
         agents = agent_config.load()[0]
@@ -163,10 +163,13 @@ class PipelineTests(unittest.TestCase):
             kept = main.collect_international_channels(agent_config.load()[0]["international"], set())
         self.assertEqual([item["id"] for item in kept], ["fresh"])
 
-    def test_read_more_line_is_not_part_of_the_story(self):
-        self.assertEqual(main.without_link_lines("خبر من بغداد\n اقرأ المزيد 👇\nhttps://example.org/1"),
-                         "خبر من بغداد\nhttps://example.org/1")
-        self.assertEqual(main.without_link_lines("Read more about Iraq's budget"), "Read more about Iraq's budget")
+    def test_telegram_footer_is_not_part_of_the_story(self):
+        story = "خبر من بغداد\nXi Jinping visits Iraq\nتابعت الحكومة العراقية الملف"
+        for footer in ("اقرأ المزيد 👇\nhttps://example.org/1", "للمزيد :\nwww.example.org\nكما يمكنكم متابعتنا ايضا\nX\n|\nفيسبوك\n|\nانستغرام",
+                       "تابع حسابنا في تلغرام على\n@enabbaladi", "🔔 اشترك بقناة التيليجرام:\nt.me/televisionsyria",
+                       "التفاصيل على الرابط\nhttps://sana.sy/?p=1\nتابعونا على التلغرام\n@isna94"):
+            self.assertEqual(main.without_footer_lines(story + "\n" + footer), story, footer)
+        self.assertEqual(main.without_footer_lines("Read more about Iraq's budget"), "Read more about Iraq's budget")
 
     def test_configured_feed_name_is_credited(self):
         feed = b"""<rss><channel><title>Home Page</title><item><title>Talks resume in Baghdad</title>
