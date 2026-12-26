@@ -25,6 +25,7 @@ from government_tags import tag as tag_government
 import sorani_quality
 import distribution_engine as distribution
 from distribution_transports import send_json as send_distribution_json, agent_metadata
+import full_stories
 from international_sources import fetch_international_news, international_snapshot, is_relevant, INTERNATIONAL_STATE_KEYS
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
@@ -65,6 +66,7 @@ NORMAL_INTERVAL = timedelta(minutes=5)  # minimum interval between normal-news p
 # Agents, their sources, destinations and priorities live in agents.json.
 AGENTS, AGENT_CONFIG_ERRORS = agent_config.load()
 RSS_FEEDS = agent_config.feeds(AGENTS["news_collection"])
+ARTICLE_SITES = agent_config.article_sites(AGENTS)
 TELEGRAM_CHANNELS = agent_config.channels(AGENTS["telegram"])
 
 
@@ -382,6 +384,10 @@ def fetch_rss_news(seen_ids, feeds=None, names=None):
                 
                     # پاککردنەوەی تاگە HTMLەکان لە ناو تێکست
                     clean_text = BeautifulSoup(summary, "html.parser").get_text(separator=" ").strip()
+                    # Some feeds carry the whole story beside its summary.
+                    for part in entry.get("content", []):
+                        whole = BeautifulSoup(str(part.get("value") or ""), "html.parser").get_text(separator="\n", strip=True)
+                        clean_text = max(clean_text, whole, key=len)
                     news_id = hashlib.md5(link.encode('utf-8')).hexdigest()
 
                     if news_id not in seen_ids and link:
@@ -400,6 +406,8 @@ def fetch_rss_news(seen_ids, feeds=None, names=None):
                             "link": link,
                             "image": extract_rss_image(entry, summary)
                         })
+                        if len(clean_text) < full_stories.FULL_STORY_CHARS:
+                            news_items[-1]["full_story_url"] = link
                 check.received(news_items[found_before:])
         except Exception as e:
             print(f"Error fetching RSS {feed_url}: {e}")
@@ -511,6 +519,9 @@ def _read_telegram_channel(channel_username, seen_ids):
                         "images": extract_telegram_images(msg),
                         "video": extract_telegram_video(msg)
                     })
+                    article = full_stories.article_link(text_div, ARTICLE_SITES.get(channel_username))
+                    if article and len(content) < full_stories.FULL_STORY_CHARS:
+                        news_items[-1]["full_story_url"] = article
     except Exception as e:
         error = type(e).__name__
         print(f"Error fetching Telegram @{channel_username}: {e}")
@@ -1997,6 +2008,8 @@ def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
     # Spread publications within a five-minute trigger window. Leave time for
     # telemetry and the state commit; never increase Gemini calls with backlog.
     started, attempted, preparation = run.started, run.attempted, run.preparation
+    # Stories still waiting for their page are left for the next round.
+    attempted |= full_stories.complete(pending, skip=attempted)
     prepare_limit = 60 if INDEPENDENT_DISTRIBUTION else MAX_POSTS_PER_RUN
     while run.processed < prepare_limit and time.monotonic() - started < prepare_budget:
         item = choose_pending(pending, state, attempted)
