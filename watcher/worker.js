@@ -23,8 +23,8 @@ const NEWS_SILENT = 30 * MINUTE;
 const GITHUB_FAILS = 3;
 // Free plan: 50 requests and 10 ms of processor time a run. A channel read for
 // the first time sends its whole page; later only what came after a known post.
-const PER_RUN = 36;
-const FIRST_READS = 6;
+const PER_RUN = 20;
+const FIRST_READS = 3;
 
 const TEXT = {
   pna: ["🔴 PNA ناکرێتەوە. پێنج خولەکە وەڵام ناداتەوە.", "🟢 PNA دووبارە کار دەکات."],

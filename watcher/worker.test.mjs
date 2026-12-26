@@ -137,6 +137,6 @@ test("small readers", () => {
 test("a long channel list is read in turns, and few whole pages at a time", () => {
   const channels = Array.from({ length: 50 }, (_, i) => `c${i}`);
   const state = { channels, posts: Object.fromEntries(channels.map((name) => [name, 1])) };
-  assert.equal(new Set([...turn(state), ...turn(state)]).size, 50);
-  assert.equal(turn({ channels, posts: {} }).length, 6);
+  assert.equal(new Set([...turn(state), ...turn(state), ...turn(state)]).size, 50);
+  assert.equal(turn({ channels, posts: {} }).length, 3);
 });
