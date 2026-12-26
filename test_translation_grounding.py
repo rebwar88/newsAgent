@@ -66,6 +66,7 @@ class GroundingTests(unittest.TestCase):
                 ("طائرة مسيرة استهدفت", "ڕێپێوانێکی هێزەکان", "فڕۆکەیەکی بێفڕۆکەوانی هێزەکان"),
                 ("شنبه ۵ دی", "شەممە ٥ی بانەمەڕ", "شەممە ٥ی بەفرانبار"),
                 ("طبابة الحشد الشعبي", "پزیشکی هێزەکانی کۆکردنەوەی جەماوەری دەست", "پزیشکی حەشدی شەعبی دەست"),
+                ("ومنتسباً بالحشد في بغداد", "ئەندامێکی هێزەکانی کۆکردنەوە لە بەغدا", "ئەندامێکی حەشدی شەعبی لە بەغدا"),
                 ("El Nino-linked floods and landslides", "لافاو و زەوی لەرزین", "لافاو و داڕمانی زەوی"),
                 ("في الضفة الغربية", "لە کەرتی ڕۆژئاوا", "لە کەناری ڕۆژئاوا"),
                 ("معالي وزير الزراعة", "جەنابی جەنابی وەزیری", "بەڕێز وەزیری"),
@@ -89,6 +90,19 @@ class GroundingTests(unittest.TestCase):
         response.json.return_value = [[["لایەنگرانی هەسەدە"]]]
         with patch.object(main.requests, "post", return_value=response):
             self.assertEqual(main.translate_to_sorani("أنصار حزب الله"), "لایەنگرانی حزبوڵڵا")
+
+    def test_translation_that_lost_the_story_is_asked_again_on_one_line(self):
+        text = "إيران:\nبحرية الجيش الإيراني تعلن احتراق ناقلة نفط مخالفة ثالثة بعد اصطدامها بلغم بحري"
+        full = "ئێران: هێزی دەریایی سوپای ئێران ڕایگەیاند سێیەم کەشتی نەوتهەڵگر ئاگری گرتووە"
+        short, whole = Mock(ok=True), Mock(ok=True)
+        short.json.return_value = [[["ئێران."]]]
+        whole.json.return_value = [[[full]]]
+        with patch.object(main.requests, "post", side_effect=[short, whole]) as post:
+            self.assertEqual(main.translate_to_sorani(text), full)
+        self.assertNotIn("\n", post.call_args.kwargs["data"]["q"])
+        with patch.object(main.requests, "post", return_value=short) as post:
+            self.assertIsNone(main.translate_to_sorani(text))
+        self.assertEqual(post.call_count, 2)
 
 
 if __name__ == "__main__":
