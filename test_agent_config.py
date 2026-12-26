@@ -219,6 +219,10 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(set(jobs), {"one", "two"})
         self.assertEqual(len(calls), len(set(calls)))
 
+    def test_quick_round_gives_telegram_the_remaining_time(self):
+        self.assertEqual([main.final_delivery_seconds(elapsed) for elapsed in (60, 120, 200, 400, 500)],
+                         [170, 145, 90, 30, 10])
+
     def test_failed_translation_is_tried_again_in_the_same_round(self):
         row = self.item(title="", content="The club won the final match. " * 6)
         translated, calls = self.item()["content"].strip(), []
