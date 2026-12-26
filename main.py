@@ -1,5 +1,6 @@
 import os
 import calendar
+from functools import partial
 import json
 import hashlib
 import tempfile
@@ -22,7 +23,7 @@ from government_tags import tag as tag_government
 import sorani_quality
 import distribution_engine as distribution
 from distribution_transports import send_json as send_distribution_json, agent_metadata
-from international_sources import fetch_international_news, international_snapshot, INTERNATIONAL_STATE_KEYS
+from international_sources import fetch_international_news, international_snapshot, is_relevant, INTERNATIONAL_STATE_KEYS
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
 import agent_config
@@ -352,9 +353,11 @@ def download_video(url):
             res.close()
 
 RSS_MAX_AGE = timedelta(hours=48)
+INTERNATIONAL_CHANNEL_MAX_AGE = timedelta(hours=6)
+SOURCE_READERS = 8  # sources of one agent read at the same time
 
 
-def fetch_rss_news(seen_ids, feeds=None):
+def fetch_rss_news(seen_ids, feeds=None, names=None):
     """هەواڵە نوێیەکان لە فیدی RSSی ماڵپەڕەکان کۆدەکاتەوە."""
     news_items = []
     for feed_url in RSS_FEEDS if feeds is None else feeds:
@@ -387,7 +390,8 @@ def fetch_rss_news(seen_ids, feeds=None):
                             "source_published_at": datetime.fromtimestamp(calendar.timegm(entry["published_parsed"]), timezone.utc).isoformat() if entry.get("published_parsed") else None,
                             "fetched_at": datetime.now(timezone.utc).isoformat(),
                             # "Publisher | slogan" is a common feed title; credit the publisher.
-                            "source_name": (feed.feed.get("title") or "").split("|")[0].strip()
+                            "source_name": (names or {}).get(feed_url)
+                            or (feed.feed.get("title") or "").split("|")[0].strip()
                             or urlparse(link or feed_url).hostname,
                             "title": title,
                             "content": clean_text or title,
@@ -401,12 +405,32 @@ def fetch_rss_news(seen_ids, feeds=None):
 
 def collect_configured_agent(agent, seen_ids):
     """Collect every source of an agent that exists only in agents.json."""
-    rows = fetch_rss_news(seen_ids, agent_config.feeds(agent)) if agent_config.feeds(agent) else []
-    for channel in agent_config.channels(agent):
-        rows.extend(fetch_telegram_public_channel(channel, seen_ids))
+    names = agent_config.feed_names(agent)
+    readers = [partial(fetch_rss_news, seen_ids, [feed], names) for feed in agent_config.feeds(agent)]
+    readers += [partial(fetch_telegram_public_channel, channel, seen_ids) for channel in agent_config.channels(agent)]
+    with ThreadPoolExecutor(max_workers=SOURCE_READERS) as pool:
+        rows = [row for page in pool.map(lambda read: read(), readers) for row in page]
     if agent_config.websites(agent):
         rows.extend(fetch_kurdish_news(seen_ids, agent_config.websites(agent)))
     return rows
+
+
+def collect_international_channels(agent, seen_ids):
+    """Official channels and feeds of the international desk: short stories, minutes after publication.
+
+    The desk's own rules apply (is_relevant), and a story that is already old is
+    left out, so a newly added source does not fill the queue with its archive.
+    """
+    fresh = []
+    for item in collect_configured_agent(agent, seen_ids):
+        published = item.get("source_published_at")
+        if published and datetime.now(timezone.utc) - datetime.fromisoformat(published) > INTERNATIONAL_CHANNEL_MAX_AGE:
+            live_relevance({**item, "agent_key": agent["key"]}, False, "rejected_too_old")
+        elif not is_relevant(item.get("title", ""), item.get("content", "")):
+            live_relevance({**item, "agent_key": agent["key"]}, False, "rejected_no_regional_match")
+        else:
+            fresh.append(item)
+    return fresh
 
 
 def fetch_telegram_public_channel(channel_username, seen_ids):
@@ -416,6 +440,15 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
         if error:
             check.fail(error)
         return rows
+
+
+# A line that only invites the reader to open the link is not part of the story.
+LINK_LINE = re.compile(r"[^\w\n]*(?:للمزيد|المزيد|(?:اقرأ|إقرأ|لقراءة) المزيد|للتفاصيل|التفاصيل|لمزيد من التفاصيل|"
+                       r"ادامه مطلب|بیشتر بخوانید|read more|زیاتر بخوێنەوە)[^\w\n]*", re.IGNORECASE)
+
+
+def without_link_lines(text):
+    return "\n".join(line for line in text.splitlines() if not LINK_LINE.fullmatch(line)).strip()
 
 
 def _read_telegram_channel(channel_username, seen_ids):
@@ -439,7 +472,7 @@ def _read_telegram_channel(channel_username, seen_ids):
                 text_div = msg.find("div", class_="tgme_widget_message_text")
                 if not text_div:
                     continue
-                content = text_div.get_text(separator="\n").strip()
+                content = without_link_lines(text_div.get_text(separator="\n"))
                 stamp_node = msg.select_one("time[datetime]")
                 try:
                     published = datetime.fromisoformat(stamp_node["datetime"].replace("Z", "+00:00"))
@@ -1631,6 +1664,10 @@ def run_agent():
     for agent in agent_config.custom_agents(AGENTS):
         live_signals.set_agent(agent["key"])
         add_collected("agent_" + agent["key"], agent["key"], collect_configured_agent(agent, seen_ids))
+    if AGENTS["international"]["enabled"] and AGENTS["international"]["sources"]:
+        live_signals.set_agent("international")
+        add_collected("international_channels", "international",
+                      collect_international_channels(AGENTS["international"], seen_ids))
     # Free direct sources run first; they do not need an Apify account.
     if AGENTS["government"]["enabled"]:
         add_collected("government_bridge", "government",
@@ -1661,7 +1698,7 @@ def run_agent():
         add_collected("kurdish", "kurdish", fetch_kurdish_news(seen_ids))
     if AGENTS["telegram"]["enabled"]:
         live_signals.set_agent("telegram")
-        with ThreadPoolExecutor(max_workers=5) as pool:
+        with ThreadPoolExecutor(max_workers=SOURCE_READERS) as pool:
             pages = list(pool.map(lambda ch: fetch_telegram_public_channel(ch, seen_ids), TELEGRAM_CHANNELS))
         for ch, rows in zip(TELEGRAM_CHANNELS, pages):
             add_collected("telegram_" + ch, "telegram", rows)

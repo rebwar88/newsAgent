@@ -36,7 +36,15 @@ class ConfigTests(unittest.TestCase):
         for key in agent_config.BUILTIN:
             expected = {"pna"} if key == "health" else set(de.DESTINATIONS)
             self.assertEqual(set(agents[key]["destinations"]), expected, key)
-        self.assertEqual(len(agent_config.channels(agents["telegram"])), 15)
+        self.assertEqual(len(agent_config.channels(agents["telegram"])), 20)
+
+    def test_shipped_sources_are_listed_once(self):
+        agents = agent_config.load()[0]
+        channels = [c.lower() for a in agents.values() for c in agent_config.channels(a)]
+        feeds = [f for a in agents.values() for f in agent_config.feeds(a)]
+        self.assertEqual(len(channels), len(set(channels)))
+        self.assertEqual(len(feeds), len(set(feeds)))
+        self.assertGreaterEqual(len(agents["international"]["sources"]), 20)
 
     def test_shipped_economy_agent_covers_all_economy_news(self):
         economy = agent_config.load()[0]["economy"]
@@ -144,6 +152,30 @@ class PipelineTests(unittest.TestCase):
         with patch.object(main, "translate_to_sorani", side_effect=lambda value: value):
             self.assertEqual(self.run_agent([row], load([SPORTS])[0]), {})
 
+    def test_international_channels_give_only_fresh_regional_stories(self):
+        now = datetime.now(timezone.utc)
+        def row(ident, text, hours):
+            return {"id": ident, "title": "", "content": text,
+                    "source_published_at": (now - timedelta(hours=hours)).isoformat()}
+        rows = [row("fresh", "غارة إسرائيلية على جنوب لبنان", 1), row("old", "غارة إسرائيلية على جنوب لبنان", 7),
+                row("far", "Heavy snow closes roads in northern Canada", 1)]
+        with patch.object(main, "collect_configured_agent", return_value=rows):
+            kept = main.collect_international_channels(agent_config.load()[0]["international"], set())
+        self.assertEqual([item["id"] for item in kept], ["fresh"])
+
+    def test_read_more_line_is_not_part_of_the_story(self):
+        self.assertEqual(main.without_link_lines("خبر من بغداد\n اقرأ المزيد 👇\nhttps://example.org/1"),
+                         "خبر من بغداد\nhttps://example.org/1")
+        self.assertEqual(main.without_link_lines("Read more about Iraq's budget"), "Read more about Iraq's budget")
+
+    def test_configured_feed_name_is_credited(self):
+        feed = b"""<rss><channel><title>Home Page</title><item><title>Talks resume in Baghdad</title>
+            <link>https://example.org/1</link><description>Text</description></item></channel></rss>"""
+        with patch.object(main.requests, "get", return_value=Mock(content=feed)):
+            for names, expected in (({"https://example.org/feed": "Example News"}, "Example News"), ({}, "Home Page")):
+                rows = main.fetch_rss_news(set(), ["https://example.org/feed"], names)
+                self.assertEqual(rows[0]["source_name"], expected)
+
     def test_quick_stories_do_not_wait_for_international_pages(self):
         finish = threading.Event()
         drained = []
@@ -195,6 +227,14 @@ class PipelineTests(unittest.TestCase):
                       "ئەنجومەنی وەزیران کۆبوونەوەی ئاسایی خۆی ئەنجام دا"):
             self.assertTrue(editorial.assess_relevance(title, title)["regional_match"], title)
         self.assertFalse(editorial.assess_relevance("یانەیەکی ئیسپانی یاریزانێکی کڕی", "")["regional_match"])
+
+    def test_regional_leaders_and_groups_are_relevant_without_a_country_name(self):
+        for title in ("الرئيس التركي يلتقي نظيره الروسي", "الجيش السوري يدخل المدينة", "نتنياهو يتوعد بالرد",
+                      "الحوثيون يعلنون استهداف سفينة", "Hamas and Hezbollah reject the plan",
+                      "Netanyahu addresses parliament", "وزیر خارجه ترکیه وارد شد", "باكستان تعلن وقف النار"):
+            self.assertTrue(editorial.assess_relevance(title, title)["regional_match"], title)
+        for title in ("زلزال يضرب اليابان", "البنك المركزي الأوروبي يرفع الفائدة", "Snow closes roads in Canada"):
+            self.assertFalse(editorial.assess_relevance(title, title)["regional_match"], title)
 
     def test_new_feed_does_not_publish_its_archive(self):
         def entry(number, age):
