@@ -21,7 +21,7 @@ def region(item):
     if page:
         return pages().get(page_key(page))
     link = urlparse(item.get("link") or "")
-    if link.hostname == "gov.krd" and link.path.startswith("/mofe/"):
+    if link.hostname == "gov.krd":
         return "KRG"
     if link.hostname == "t.me" and link.path.strip("/").split("/")[0].lower() in FEDERAL:
         return "Iraq"

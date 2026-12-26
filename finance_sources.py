@@ -7,61 +7,80 @@ a publication time. The existing Telegram collector handles the Iraq channel.
 import hashlib
 import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import quote, unquote, urljoin, urlparse, urlunparse
 
 import requests
 from bs4 import BeautifulSoup
 
 import live_signals
 
-KRG_LIST = "https://gov.krd/mofe/activities/"
+KRG_LIST = "https://gov.krd/government/entities/mofe/news/"
 KRG_NAME = "وەزارەتی دارایی و ئابووری حکومەتی هەرێمی کوردستان"
+# Other offices the newsroom puts first; read by the government intake.
+KRG_SITES = (
+    ("https://gov.krd/government/the-prime-minister/activities/categories/news/", "/government/the-prime-minister/activities/posts/",
+     "سەرۆکی حکومەتی هەرێمی کوردستان"),
+    ("https://gov.krd/government/entities/moi/news/", "/government/entities/moi/news/posts/",
+     "وەزارەتی ناوخۆی حکومەتی هەرێمی کوردستان"),
+)
 IRAQ_CHANNEL = "mofiraq"
 IRAQ_NAME = "وەزارەتی دارایی عێراق"
 LOCAL = timezone(timedelta(hours=3))
 MONTHS = {"کانوونی دووەم":1,"شوبات":2,"ئازار":3,"نیسان":4,"ئایار":5,"حوزەیران":6,
           "تەمووز":7,"ئاب":8,"ئەیلوول":9,"تشرینی یەکەم":10,"تشرینی دووەم":11,"کانوونی یەکەم":12}
 DATE = re.compile(r"^(\d{1,2})\s+("+"|".join(MONTHS)+r")\s+(\d{4})$")
-ARTICLE = re.compile(r"^/mofe/activities/news-and-press-releases/(\d{4})/([a-z]+)/[^/]+/?$")
-MONTH_EN = ("january","february","march","april","may","june","july","august","september","october","november","december")
+KRG_POSTS = "/government/entities/mofe/news/posts/"
 UA = {"User-Agent":"NewsAgent/1.0 (public government news reader)"}
 
 
-def finance_url(value):
+def finance_url(value, posts=KRG_POSTS):
+    """The canonical address of one article below `posts`, or None."""
     try:
         p = urlparse(urljoin(KRG_LIST, value))
-        if p.scheme != "https" or p.netloc != "gov.krd" or not ARTICLE.fullmatch(p.path):
+        path = unquote(p.path)
+        if p.scheme != "https" or p.netloc != "gov.krd" or not path.startswith(posts):
             return None
-        return urlunparse((p.scheme,p.netloc,p.path.rstrip("/")+"/","","",""))
+        slug = path[len(posts):].strip("/")
+        if not slug or "/" in slug:
+            return None
+        return urlunparse((p.scheme,p.netloc,quote(posts+slug)+"/","","",""))
     except (TypeError, ValueError):
         return None
 
 
-def parse_krg_article(html, url, now):
-    match = ARTICLE.fullmatch(urlparse(url).path)
-    if not match:
+def site_date(text):
+    # The site writes both "کانوونی" and "کانونی".
+    m=DATE.fullmatch(" ".join(text.split()).replace("کانونی","کانوونی"))
+    try:
+        return datetime(int(m[3]),MONTHS[m[2]],int(m[1]),tzinfo=LOCAL) if m else None
+    except ValueError:
         return None
+
+
+def article_scope(soup):
+    """The smallest block that holds a date and a real paragraph, not the page-wide navigation."""
+    best=None
+    for node in soup.find_all(string=lambda x: x and site_date(x)):
+        for parent in node.parents:
+            if parent.name in ("nav","footer","header","aside","body","html","[document]"):
+                break
+            size=sum(len(t) for p in parent.find_all("p") if len(t:=p.get_text(" ",strip=True))>=45)
+            if size:
+                if best is None or size>best[0]:
+                    best=(size,parent)
+                break
+    return best[1] if best else None
+
+
+def parse_krg_article(html, url, now, name=KRG_NAME, finance=True):
     soup = BeautifulSoup(html,"html.parser")
     h1 = soup.find("h1")
-    if not h1:
+    meta = soup.find("meta",attrs={"property":"og:title"})
+    title = (h1.get_text(" ",strip=True) if h1 else "") or (meta.get("content","").strip() if meta else "")
+    scope = article_scope(soup)
+    if not title or scope is None:
         return None
-    title = h1.get_text(" ",strip=True)
-    # Stop at the article container, not the page-wide navigation/footer.
-    scope = next((p for p in h1.parents if p.name not in ("body","html","[document]") and
-                  p.find("p") and any(DATE.fullmatch(" ".join(x.split())) for x in p.stripped_strings)),None)
-    if scope is None:
-        return None
-    stamps = []
-    for line in scope.stripped_strings:
-        m=DATE.fullmatch(" ".join(line.split()))
-        if m:
-            try:
-                dt=datetime(int(m[3]),MONTHS[m[2]],int(m[1]),tzinfo=LOCAL)
-                if str(dt.year)==match[1] and MONTH_EN[dt.month-1]==match[2]:
-                    stamps.append(dt)
-            except ValueError:
-                continue
-    stamps=set(stamps)
+    stamps={d for line in scope.stripped_strings if (d:=site_date(line))}
     if len(stamps)!=1:
         return None
     published=stamps.pop()
@@ -73,7 +92,7 @@ def parse_krg_article(html, url, now):
         if p.find_parent(["nav","footer","header","aside"]):
             continue
         text=p.get_text(" ",strip=True)
-        if text and text!=title and not DATE.fullmatch(text):
+        if text and text!=title and not site_date(text):
             body.append(text)
     content="\n\n".join(dict.fromkeys(body))
     if len(title)<10 or len(content)<45:
@@ -82,12 +101,17 @@ def parse_krg_article(html, url, now):
     image_url=urljoin(url,image.get("content","")) if image and image.get("content") else ""
     if urlparse(image_url).scheme!="https":
         image_url=""
-    return {"id":"gov-finance:"+hashlib.sha256(url.encode()).hexdigest(),
-            "source":"official:krg-finance","source_type":"website","source_name":KRG_NAME,
+    return {"id":site_id(url,finance),
+            "source":"official:krg-finance" if finance else "official:gov.krd","source_type":"website","source_name":name,
             "source_published_at":published.isoformat(),"source_date_precision":"day",
             "fetched_at":now.isoformat(),"title":title,"content":content,"link":url,
             "image":image_url,"images":[image_url] if image_url else [],"video":"",
-            "government_official":True,"finance_priority":True,"collector":"government_finance"}
+            "government_official":True,"finance_priority":finance,
+            "collector":"government_finance" if finance else "government_direct"}
+
+
+def site_id(url, finance):
+    return ("gov-finance:" if finance else "gov-site:")+hashlib.sha256(url.encode()).hexdigest()
 
 
 def fetch_krg_finance(seen, now=None):
@@ -99,27 +123,39 @@ def fetch_krg_finance(seen, now=None):
         return rows
 
 
-def _read_krg_finance(seen, now=None):
+def fetch_krg_sites(seen, now=None):
+    """The prime minister's and interior ministry's own pages on gov.krd."""
+    result=[]
+    for listing,posts,name in KRG_SITES:
+        with live_signals.checking(name, "government") as check:
+            rows,error=_read_krg_finance(seen,now,listing,posts,name,False)
+            check.received(rows)
+            if error:
+                check.fail(error)
+            result.extend(rows)
+    return result
+
+
+def _read_krg_finance(seen, now=None, listing=KRG_LIST, posts=KRG_POSTS, name=KRG_NAME, finance=True):
     now=now or datetime.now(timezone.utc)
     result=[]
     error=None
+    urls=unseen=()
     try:
-        response=requests.get(KRG_LIST,headers=UA,timeout=(4,6),allow_redirects=False)
+        response=requests.get(listing,headers=UA,timeout=(4,6),allow_redirects=False)
         if not 200<=response.status_code<300:
             print("KRG_FINANCE_HTTP",response.status_code)
             return [], f"http_{response.status_code}"
         soup=BeautifulSoup(response.text,"html.parser")
         urls=list(dict.fromkeys(u for a in soup.find_all("a",href=True)
-                               if (u:=finance_url(a["href"]))))
-        # Avoid old archive pages and limit detail fetches even on a busy day.
-        months={(str(d.year),MONTH_EN[d.month-1]) for d in (now.astimezone(LOCAL),now.astimezone(LOCAL)-timedelta(days=1))}
-        urls=[u for u in urls if ARTICLE.fullmatch(urlparse(u).path).groups() in months]
-        unseen = [u for u in urls if "gov-finance:"+hashlib.sha256(u.encode()).hexdigest() not in seen]
-        for u in unseen[:3]:
+                               if (u:=finance_url(a["href"],posts))))
+        # Newest first; old ones are refused by their date.
+        unseen=[u for u in urls[:3] if site_id(u,finance) not in seen]
+        for u in unseen:
             try:
                 detail=requests.get(u,headers=UA,timeout=(4,6),allow_redirects=False)
                 if 200<=detail.status_code<300:
-                    item=parse_krg_article(detail.text,u,now)
+                    item=parse_krg_article(detail.text,u,now,name,finance)
                     if item:
                         result.append(item)
             except requests.RequestException:
@@ -127,7 +163,7 @@ def _read_krg_finance(seen, now=None):
     except requests.RequestException as exc:
         error=type(exc).__name__
         print("KRG_FINANCE_ERROR",error)
-    print("KRG_FINANCE_CANDIDATES",len(result))
+    print("KRG_SITE",urlparse(listing).path,"links",len(urls),"unseen",len(unseen),"recent",len(result))
     return result, error
 
 

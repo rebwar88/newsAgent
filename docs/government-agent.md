@@ -57,3 +57,11 @@ The newsroom supplied additional page links on 2026-12-09. The registry now cont
 ## No approval step (2026-12-24)
 - The newsroom decided that government posts are sent without human approval. Any post with at least 30 characters of text goes to newsAgent; courtesy-only posts are still skipped. An image without usable text has nothing to translate and stays in the review queue; OCR text is still never published by itself.
 - Each direct check also releases waiting posts that have text and are at most 48 hours old. `GOV_WAITING` in the log gives the counts and ages.
+
+## Priority offices (2026-12-26, supersedes the times above)
+- Requested by the newsroom. The prime ministers of Iraq and the Kurdistan Region, finance, interior, education, defence and Peshmerga, the Security Media Cell, the Counter Terrorism Service and the Kurdistan Region Security Council are marked `"priority": "always"` and are read in every intake (about every 15 minutes, up to 20 pages in one request).
+- The other pages rotate ten at a time about every 30 minutes, in the same intake, so each gets a turn in about 90 minutes.
+- The provider's price page lists a price per returned post, no start fee and no charge for an empty answer, so more checks do not cost more; more posts do. The caps stay 15 cents a day and 450 cents a month. The rotation leaves 8 cents to the priority pages at midnight UTC and proportionally less later in the day.
+- The window is 24 hours instead of 48.
+- Federal Supreme Court, National Security Service and National Intelligence Service stay pending: their official Facebook page could not be confirmed.
+- gov.krd moved its news pages. The finance ministry reader follows the new address, and the same reader now also covers the prime minister and the interior ministry. A statement already received from Facebook is not taken again from the site.
