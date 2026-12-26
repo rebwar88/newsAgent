@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from unittest.mock import patch
@@ -30,6 +31,10 @@ def collect(store):
         raise RuntimeError("Review government inbox before further intake")
     previous = store.state.get("government_last_apify_at")
     fetch_government_news(store.seen, store.state, store.durable_checkpoint)
+    checked = store.state.get("government_apify_health", {})
+    if checked.get("status") == "ok" and checked.get("lane") == "fast" and previous != store.state.get("government_last_apify_at"):
+        # The other pages take their turn in the same intake.
+        fetch_government_news(store.seen, store.state, store.durable_checkpoint)
     status = store.state.get("government_apify_health", {}).get("status")
     if status == "budget_limit":
         # Expected late on a busy day; public and Telegram checks go on and the ledger resets daily.
@@ -89,13 +94,22 @@ def self_test():
     print("Government-only checkpoint, budget and cooldown verified")
 
 
+def already_posted(item, pending):
+    """The same statement is often on the office's Facebook page before it is on its site."""
+    def plain(text):
+        return re.sub(r"[\W_]+", "", text or "")
+    title, body = plain(item["title"]), plain(item["content"])[:80]
+    texts = [plain((row.get("title") or "") + (row.get("content") or "")) for row in pending if row["id"] != item["id"]]
+    return any((len(title) >= 25 and title in text) or (len(body) >= 60 and body in text) for text in texts)
+
+
 def direct(store):
     import re
     import requests
     from bs4 import BeautifulSoup
     from datetime import datetime, timezone, timedelta
     from government_agent import DIRECT_CHANNELS, official_statement
-    from finance_sources import fetch_krg_finance, IRAQ_NAME
+    from finance_sources import fetch_krg_finance, fetch_krg_sites, IRAQ_NAME
     from government_delivery import legacy_id
 
     pending = store.state["pending_items"]
@@ -148,7 +162,9 @@ def direct(store):
                 print("GOV_NEW", "https://t.me/"+ref, posted.isoformat())
             readable += bool(parsed)
             print("GOV_SOURCE", channel, "parsed",parsed,"recent",recent,"matched",matched)
-    for item in fetch_krg_finance(known,now):
+    for item in [*fetch_krg_finance(known,now), *fetch_krg_sites(known,now)]:
+        if already_posted(item, pending):
+            continue
         if item["id"] not in known and len(pending)<1992:
             pending.append(item)
             known.add(item["id"])

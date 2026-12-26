@@ -43,10 +43,14 @@ MONTHLY_CENTS = 450
 # The provider charges per returned post and nothing for an empty answer, so frequent
 # checks of a few pages are cheap. Reserve MAX_CENTS first, then keep the actual cost.
 CENTS_PER_POST = 0.12
-FAST_MINUTES = 25
-# The rotation leaves this much of the day for the finance and prime minister pages.
-FAST_RESERVE_CENTS = 4
+FAST_MINUTES = 10
+# The rotation leaves this much for the priority pages at the start of a day, and less as
+# the day goes on, so it can use up what they did not need.
+FAST_RESERVE_CENTS = 8
 BATCH_PAGES = 10
+PRIORITY_PAGES = 20
+# Pages are read at least every two hours, so older posts would only use up the day's cents.
+START_DATE = "24 hours"
 
 
 def flag(name):
@@ -135,8 +139,14 @@ def stamp(value):
 
 
 def fixed_pages(sources):
-    """Finance and pages marked "always" have their own frequent check."""
-    return [k for k in sources if sources[k]["finance_priority"] or sources[k].get("always")][:BATCH_PAGES]
+    """The offices the newsroom puts first are read in every intake."""
+    return [k for k in sources if sources[k]["finance_priority"] or sources[k].get("always")][:PRIORITY_PAGES]
+
+
+def rotation_limit(now):
+    """Cents of the day after which only the priority pages are still read."""
+    left = 1 - (now.hour*60 + now.minute) / 1440
+    return DAILY_CENTS - FAST_RESERVE_CENTS*left
 
 
 def choose_batch(sources, pages, now, cursor):
@@ -245,7 +255,7 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         return []
     try:
         sources = registry()
-        interval = max(100, min(1440, int(os.getenv("GOVERNMENT_APIFY_INTERVAL_MINUTES") or "120")))
+        interval = max(25, min(1440, int(os.getenv("GOVERNMENT_APIFY_INTERVAL_MINUTES") or "25")))
         previous_fast = stamp(state.get("government_last_fast_at"))
         # Before the first fast check, the old single timestamp still belongs to the rotation.
         previous = stamp(state.get("government_last_rotation_at") or
@@ -262,9 +272,6 @@ def fetch_government_news(seen, state, checkpoint, now=None):
             stamp(p.get("last_attempt"))
             stamp(p.get("last_returned_at"))
         recovery_count = sum(bool(pages.get(k,{}).get("needs_recovery")) for k in sources)
-        # Do not shorten normal interval after a provider error; still honor budget.
-        if recovery_count and state.get("government_apify_health",{}).get("status") == "ok":
-            interval = min(interval, 100)
         fixed = fixed_pages(sources)
         fast_due = bool(fixed) and (not previous_fast or now-previous_fast >= timedelta(minutes=FAST_MINUTES))
         rotation_due = len(sources) > len(fixed) and (not previous or now-previous >= timedelta(minutes=interval))
@@ -290,7 +297,7 @@ def fetch_government_news(seen, state, checkpoint, now=None):
     if len(review) >= MAX_REVIEW-8:
         health(state, now, "review_queue_full", review_pending=len(review))
         return []
-    if rotation_due and fixed and day_used + MAX_CENTS > DAILY_CENTS - FAST_RESERVE_CENTS:
+    if rotation_due and fixed and day_used + MAX_CENTS > rotation_limit(now):
         rotation_due = False
         if not fast_due:
             return []
@@ -298,7 +305,7 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         health(state, now, "budget_limit", reserved_month_cents=month_used, reserved_day_cents=day_used,
                recovery_pages=recovery_count, review_pending=len(review))
         return []
-    # One request per run. When both are due, the fixed pages go first and the rotation next time.
+    # One request per call. When both are due, the priority pages go first; the caller asks again.
     if fast_due:
         batch, next_cursor = fixed, cursor
         state["government_last_fast_at"] = now.isoformat()
@@ -307,13 +314,13 @@ def fetch_government_news(seen, state, checkpoint, now=None):
         state["government_last_rotation_at"] = now.isoformat()
     max_items = 8
     # The external monitor can advance its cursor before our storage is durable.
-    # Instead use a rolling 48-hour window and only skip locally checkpointed IDs.
+    # Instead use a rolling window and only skip locally checkpointed IDs.
     skip = list(dict.fromkeys(str(i) for k in batch for i in pages.get(k,{}).get("recent_ids",[])
                               if re.fullmatch(r"[A-Za-z0-9_-]{1,150}",str(i))))[-1000:]
     payload = {"startUrls":[sources[k]["url"] for k in batch],
                "keywordFilter":"", "monitorMode":False, "monitorStoreName":STORE_NAME,
-               "startDate":"48 hours","skipPostIds":skip,"maxPostsPerPage":max_items,"maxItems":max_items,
-               "includePostDetails":False,"captionText":False,"outputFormat":"default"}
+               "startDate":START_DATE,"skipPostIds":skip,"maxPostsPerPage":max_items,"maxItems":max_items,
+               "includePostDetails":False,"captionText":False,"maxConcurrency":6,"outputFormat":"default"}
     state["government_apify_budget"] = {"month":month,"month_cents":month_used+MAX_CENTS,
                                          "day":day,"day_cents":day_used+MAX_CENTS}
     state["government_last_apify_at"] = now.isoformat()
