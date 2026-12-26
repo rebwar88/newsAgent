@@ -740,17 +740,24 @@ TRANSLATE_ENDPOINT = "https://translate.googleapis.com/translate_a/single"
 SORANI_LETTERS = r"[ئۆێەڕڵڤ]"
 
 TRANSLATE_RETRY_SECONDS = (2, 5)
+TRANSLATE_ERRORS = {}  # why the free service did not answer in this run, for the run log
 TRANSLATE_SERVICE_FAILED = False  # set when the free translation service itself is unreachable
 
 def translate_to_sorani(text):
     """Free machine translation to Sorani (no Gemini, no API key). Returns None on any failure."""
     global TRANSLATE_SERVICE_FAILED
     params = {"client": "gtx", "sl": "auto", "tl": "ckb", "dt": "t"}
+
+    def note(reason):
+        reason = "translation_" + re.sub(r"[^a-z0-9]+", "_", reason.lower())
+        TRANSLATE_ERRORS[reason] = TRANSLATE_ERRORS.get(reason, 0) + 1
+
     for attempt in range(1 + len(TRANSLATE_RETRY_SECONDS)):
         try:
             res = requests.post(TRANSLATE_ENDPOINT, params=params, data={"q": text}, timeout=10,
                                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
             if not res.ok:
+                note(f"http_{res.status_code}")
                 print(f"Translation service HTTP {res.status_code}.")
             else:
                 segments = res.json()[0]
@@ -758,6 +765,7 @@ def translate_to_sorani(text):
                 if translated:
                     return restore_months(text, translated)
         except (requests.RequestException, ValueError, IndexError, TypeError) as exc:
+            note(type(exc).__name__)
             print(f"Translation attempt {attempt + 1} failed ({type(exc).__name__}).")
         if attempt < len(TRANSLATE_RETRY_SECONDS):
             time.sleep(TRANSLATE_RETRY_SECONDS[attempt])
@@ -1777,7 +1785,7 @@ def run_agent():
     save_publication_state(state)
     if INDEPENDENT_DISTRIBUTION:
         run_distribution(state, seen_ids, seconds=final_delivery_seconds(time.monotonic() - started))
-        print("PREPARATION_HELD " + json.dumps(run.preparation, sort_keys=True))
+        print("PREPARATION_HELD " + json.dumps({**run.preparation, **TRANSLATE_ERRORS}, sort_keys=True))
         print(f"Completed run. Prepared {run.processed} articles for independent delivery.")
     else:
         print(f"Completed run. Processed {run.processed} articles.")
