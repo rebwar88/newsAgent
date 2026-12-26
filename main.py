@@ -18,6 +18,7 @@ import intake_diagnostics
 import live_signals
 import government_bridge
 import microsoft_translator
+from sorani_spelling import join_pieces
 from translation_grounding import correct_terms, ground, restore_months
 import health_bridge
 from government_tags import tag as tag_government
@@ -775,7 +776,7 @@ def translate_to_sorani(text):
                 note(reason)
             return None
         TRANSLATE_ERRORS["translated_by_microsoft"] = TRANSLATE_ERRORS.get("translated_by_microsoft", 0) + 1
-        return correct_terms(text, restore_months(text, translated))
+        return correct_terms(text, restore_months(text, join_pieces(translated)))
 
     for attempt in range(1 + len(TRANSLATE_RETRY_SECONDS)):
         try:
@@ -793,7 +794,7 @@ def translate_to_sorani(text):
                 segments = res.json()[0]
                 translated = "".join(seg[0] for seg in segments if seg and seg[0]).strip()
                 if translated and not _lost_text(text, translated):
-                    return correct_terms(text, restore_months(text, translated))
+                    return correct_terms(text, restore_months(text, join_pieces(translated)))
                 if translated:
                     # The service sometimes returns only the first line, such as
                     # "Iran:" above the news itself. Ask again on one line.
