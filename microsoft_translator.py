@@ -63,3 +63,11 @@ def translate(text):
         return res.json()[0]["translations"][0]["text"].strip() or None, None
     except (requests.RequestException, ValueError, LookupError, TypeError, AttributeError) as exc:
         return None, f"microsoft_{type(exc).__name__}"
+
+
+if __name__ == "__main__":
+    # Manual check of the key: one short sentence, not counted in the saved state.
+    start({})
+    translated, reason = translate("العراق: وزارة الداخلية تؤكد أن قطعاتها الأمنية ستؤدي واجباتها بكل مهنية وحزم")
+    print(translated or f"No translation: {reason or 'the key is missing'}")
+    raise SystemExit(0 if translated else 1)
