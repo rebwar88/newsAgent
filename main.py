@@ -17,7 +17,7 @@ import editorial
 import intake_diagnostics
 import live_signals
 import government_bridge
-from translation_grounding import ground, restore_months
+from translation_grounding import correct_terms, ground, restore_months
 import health_bridge
 from government_tags import tag as tag_government
 import sorani_quality
@@ -763,7 +763,7 @@ def translate_to_sorani(text):
                 segments = res.json()[0]
                 translated = "".join(seg[0] for seg in segments if seg and seg[0]).strip()
                 if translated:
-                    return restore_months(text, translated)
+                    return correct_terms(text, restore_months(text, translated))
         except (requests.RequestException, ValueError, IndexError, TypeError) as exc:
             note(type(exc).__name__)
             print(f"Translation attempt {attempt + 1} failed ({type(exc).__name__}).")
