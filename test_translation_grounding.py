@@ -92,18 +92,29 @@ class GroundingTests(unittest.TestCase):
         with patch.object(main.requests, "post", return_value=response):
             self.assertEqual(main.translate_to_sorani("أنصار حزب الله"), "لایەنگرانی حزبوڵڵا")
 
-    def test_translation_that_lost_the_story_is_asked_again_on_one_line(self):
+    def answers(self, *texts):
+        replies = [Mock(ok=True) for _ in texts]
+        for reply, text in zip(replies, texts):
+            reply.json.return_value = [[[text]]]
+        return patch.object(main.requests, "post", side_effect=replies)
+
+    def test_story_after_a_label_is_translated_alone_when_only_the_label_came_back(self):
+        story = "وزارة الداخلية تؤكد أن قطعاتها الأمنية ستؤدي واجباتها بكل مهنية وحزم"
+        for text in ("العراق: " + story, "العراق:\n" + story):
+            with self.answers("عێراق.", "وەزارەتی ناوخۆ جەخت دەکاتەوە کە هێزە ئەمنییەکانی ئەرکەکانیان جێبەجێ دەکەن") as post:
+                self.assertEqual(main.translate_to_sorani(text),
+                                 "عێراق: وەزارەتی ناوخۆ جەخت دەکاتەوە کە هێزە ئەمنییەکانی ئەرکەکانیان جێبەجێ دەکەن")
+            self.assertEqual(post.call_args.kwargs["data"]["q"], story)
+
+    def test_translation_that_stays_too_short_is_not_published(self):
         text = "إيران:\nبحرية الجيش الإيراني تعلن احتراق ناقلة نفط مخالفة ثالثة بعد اصطدامها بلغم بحري"
-        full = "ئێران: هێزی دەریایی سوپای ئێران ڕایگەیاند سێیەم کەشتی نەوتهەڵگر ئاگری گرتووە"
-        short, whole = Mock(ok=True), Mock(ok=True)
-        short.json.return_value = [[["ئێران."]]]
-        whole.json.return_value = [[[full]]]
-        with patch.object(main.requests, "post", side_effect=[short, whole]) as post:
-            self.assertEqual(main.translate_to_sorani(text), full)
-        self.assertNotIn("\n", post.call_args.kwargs["data"]["q"])
-        with patch.object(main.requests, "post", return_value=short) as post:
+        with self.answers("ئێران.", "هێزی.") as post:
             self.assertIsNone(main.translate_to_sorani(text))
         self.assertEqual(post.call_count, 2)
+        lines = "بحرية الجيش الإيراني تعلن\nاحتراق ناقلة نفط مخالفة ثالثة بعد اصطدامها بلغم بحري"
+        with self.answers("هێزی.", "هێزی دەریایی سوپای ئێران سووتانی سێیەم کەشتی ڕاگەیاند") as post:
+            self.assertTrue(main.translate_to_sorani(lines).endswith("ڕاگەیاند"))
+        self.assertNotIn("\n", post.call_args.kwargs["data"]["q"])
 
 
 if __name__ == "__main__":
