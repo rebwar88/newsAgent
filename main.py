@@ -774,6 +774,11 @@ def translate_to_sorani(text):
                     # "Iran:" above the news itself. Ask again on one line.
                     note("incomplete")
                     print("Translation left out most of the text.")
+                    # A short label ("Iraq: ...") is what it stops at, so send the rest alone.
+                    label = re.match(r"\s*[^:\n]{1,60}:\s*(?=\S.{20})", text, re.DOTALL)
+                    if label and len(translated) <= 2 * label.end() + 10:
+                        rest = translate_to_sorani(text[label.end():])
+                        return f"{translated.strip(' .:،')}: {rest}" if rest else None
                     joined = " ".join(text.split())
                     return translate_to_sorani(joined) if joined != text else None
         except (requests.RequestException, ValueError, IndexError, TypeError) as exc:
