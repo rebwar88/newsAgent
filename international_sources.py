@@ -7,6 +7,7 @@ import calendar
 import hashlib
 import re
 import unicodedata
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode, urlparse
@@ -116,6 +117,16 @@ MAX_ITEMS_PER_SOURCE = 4
 MAX_FEED_ENTRIES = 45
 MAX_AGE = timedelta(hours=36)
 INTERNATIONAL_POLL_INTERVAL = timedelta(minutes=10)
+# Publishers' own feeds are read in every five-minute round; four minutes leaves
+# room for a round that starts a little early. Search-index headlines never
+# become stories, and Al Jazeera and DW ask for written permission before
+# automated reading, so those keep the slower pace.
+FAST_POLL_INTERVAL = timedelta(minutes=4)
+SLOW_DESKS = ("Al Jazeera English", "Deutsche Welle")
+SHORT_STORY_RECHECK = timedelta(minutes=30)
+FAST_STORY_RECHECK = timedelta(minutes=9)  # a breaking story grows into a full report
+INTERNATIONAL_STATE_KEYS = ("last_international_poll_at", "last_international_fast_poll_at",
+                            "international_short_source_checks", "international_source_health")
 MAX_FULL_PAGES_PER_POLL = 10
 
 
@@ -265,6 +276,25 @@ def _fetch_feed_url(spec, feed_url, now, seen_ids, kind=None, errors=None):
         return []
 
 
+def is_fast(spec):
+    return spec["kind"] == "official" and spec["name"] not in SLOW_DESKS
+
+
+def international_snapshot(state):
+    """A private copy, so this collector can run beside the ones that save the state."""
+    copy = {key: deepcopy(state[key]) for key in INTERNATIONAL_STATE_KEYS if key in state}
+    copy["pending_items"] = [{"id": row.get("id"), "international_full_evidence": row.get("international_full_evidence")}
+                             for row in state.get("pending_items", []) if isinstance(row, dict)]
+    return copy
+
+
+def _poll_due(state, key, interval, now):
+    try:
+        return now - datetime.fromisoformat(state[key]) >= interval
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
 def _fetch_source(spec, now, seen_ids):
     with live_signals.checking(spec["name"], "international") as check:
         errors = []
@@ -287,16 +317,20 @@ def fetch_international_news(seen_ids, now=None, state=None):
     """Discover relevant reports, cap and fairly rotate approved page reads."""
     now = now or datetime.now(timezone.utc)
     state = state if isinstance(state, dict) else {}
-    last_poll = state.get("last_international_poll_at")
-    if last_poll:
-        try:
-            if now - datetime.fromisoformat(last_poll) < INTERNATIONAL_POLL_INTERVAL:
-                return []
-        except (TypeError, ValueError):
-            pass
+    slow_due = _poll_due(state, "last_international_poll_at", INTERNATIONAL_POLL_INTERVAL, now)
+    if not slow_due and not _poll_due(state, "last_international_fast_poll_at", FAST_POLL_INTERVAL, now):
+        return []
     # Save the time before making network calls: intermittent API failures
     # must not create a loop of repeated full-page scraping.
-    state["last_international_poll_at"] = now.isoformat()
+    state["last_international_fast_poll_at"] = now.isoformat()
+    if slow_due:
+        state["last_international_poll_at"] = now.isoformat()
+        specs = SOURCES
+    else:
+        # Without the search-index backup, which is also read at the slower pace.
+        specs = tuple({key: value for key, value in spec.items() if key != "fallback_feed"}
+                      for spec in SOURCES if is_fast(spec))
+    fast_desks = {spec["name"] for spec in SOURCES if is_fast(spec)}
     recent_failed = state.setdefault("international_short_source_checks", {})
     if not isinstance(recent_failed, dict):
         recent_failed = {}
@@ -304,10 +338,10 @@ def fetch_international_news(seen_ids, now=None, state=None):
     results = []
     health = {spec["name"]: {"discovered": 0, "direct_candidates": 0,
               "discovery_only": 0, "checked": 0, "complete": 0,
-              "errors": 0, "checked_at": now.isoformat()} for spec in SOURCES}
+              "errors": 0, "checked_at": now.isoformat()} for spec in specs}
     # Bounded parallel public RSS requests; never fetch paywalled articles.
     with ThreadPoolExecutor(max_workers=5) as pool:
-        jobs = {pool.submit(_fetch_source, spec, now, seen_ids): spec for spec in SOURCES}
+        jobs = {pool.submit(_fetch_source, spec, now, seen_ids): spec for spec in specs}
         for job in as_completed(jobs):
             try:
                 found = job.result()
@@ -335,7 +369,8 @@ def fetch_international_news(seen_ids, now=None, state=None):
         last = recent_failed.get(item["id"])
         if last:
             try:
-                if now - datetime.fromisoformat(last) < timedelta(minutes=30):
+                recheck = FAST_STORY_RECHECK if item["source_name"] in fast_desks else SHORT_STORY_RECHECK
+                if now - datetime.fromisoformat(last) < recheck:
                     continue
             except (TypeError, ValueError):
                 pass
@@ -381,7 +416,7 @@ def fetch_international_news(seen_ids, now=None, state=None):
         recent_failed.pop(old, None)
     print(f"International feeds: {len(results)} discovered, {len(scheduled)} full pages checked, "
           f"{len(complete)} substantive articles for original Sorani reporting.")
-    state["international_source_health"] = health
+    state["international_source_health"] = {**(state.get("international_source_health") or {}), **health}
     for name, stats in health.items():
         print("INTL_RESULT", name, stats["discovered"], "discovered", stats["discovery_only"], "discovery-only", stats["checked"], "checked", stats["complete"], "complete")
     return complete

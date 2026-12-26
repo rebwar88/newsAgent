@@ -22,6 +22,11 @@ on:
         required: false
         default: false
         type: boolean
+      after_intake:
+        description: "Set by the government intake itself: deliver its new posts now, without another intake"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -40,8 +45,12 @@ jobs:
       - id: turn
         env:
           FORCE: ${{ inputs.force_intake }}
+          AFTER_INTAKE: ${{ inputs.after_intake }}
         run: |
-          if [ "$FORCE" = true ] || [ $((10#$(date -u +%M) % 15)) -lt 5 ]; then
+          # A round started by an intake never starts another intake.
+          if [ "$AFTER_INTAKE" = true ]; then
+            echo "due=false" >> "$GITHUB_OUTPUT"
+          elif [ "$FORCE" = true ] || [ $((10#$(date -u +%M) % 15)) -lt 5 ]; then
             echo "due=true" >> "$GITHUB_OUTPUT"
           else
             echo "due=false" >> "$GITHUB_OUTPUT"
@@ -56,6 +65,18 @@ jobs:
     if: needs.intake-turn.outputs.due == 'true' && vars.GOVERNMENT_STANDALONE_ENABLED == 'true'
     uses: ./.github/workflows/government_standalone.yml
     secrets: inherit
+  # New government posts go out in a round of their own instead of waiting for the next one.
+  deliver-government:
+    needs: government-intake
+    if: always() && !cancelled() && needs.government-intake.outputs.new_posts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run news_bot.yml --repo "$GITHUB_REPOSITORY" --ref main -f after_intake=true
   run-news-bot:
     # Pause automatic push/schedule runs for a controlled state cutover.
     # workflow_dispatch remains available for explicit controlled runs.

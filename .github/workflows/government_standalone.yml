@@ -8,6 +8,10 @@ on:
       operation:
         type: string
         default: 'collect'
+    outputs:
+      new_posts:
+        description: "'true' when this intake found posts that newsAgent has not seen"
+        value: ${{ (jobs.government.outputs.new_posts == 'true' || jobs.direct.outputs.new_posts == 'true') && 'true' || 'false' }}
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
@@ -58,6 +62,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+    outputs:
+      new_posts: ${{ steps.intake.outputs.new_posts }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -70,6 +76,7 @@ jobs:
         continue-on-error: true
         run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-script-arab tesseract-ocr-eng
       - name: Government operation
+        id: intake
         env:
           GOV_ACTION: ${{ inputs.operation || 'collect' }}
           GOVERNMENT_STATE_KEY: ${{ secrets.GOVERNMENT_STATE_KEY }}
@@ -97,6 +104,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+    outputs:
+      new_posts: ${{ steps.intake.outputs.new_posts }}
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -137,6 +146,7 @@ jobs:
               store.close()
           PY
       - name: Check direct government sources without paid requests
+        id: intake
         env:
           GOV_ACTION: direct
           INDEPENDENT_DISTRIBUTION_ENABLED: ${{ vars.INDEPENDENT_DISTRIBUTION_ENABLED }}

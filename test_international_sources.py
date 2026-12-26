@@ -216,8 +216,19 @@ class InternationalNewsTests(unittest.TestCase):
             self.assertEqual(intl.fetch_international_news(set(), self.now, state), [])
             calls = fetch.call_count
             self.assertEqual(intl.fetch_international_news(
-                set(), self.now + timedelta(minutes=5), state), [])
+                set(), self.now + timedelta(minutes=3), state), [])
             self.assertEqual(fetch.call_count, calls)
+            # Five minutes later only the publishers' own feeds are read again,
+            # without the search index, and the same page is not fetched again.
+            self.assertEqual(intl.fetch_international_news(
+                set(), self.now + timedelta(minutes=5), state), [])
+            again = [call.args[0] for call in fetch.call_args_list[calls:]]
+            self.assertEqual({spec["name"] for spec in again},
+                             {spec["name"] for spec in intl.SOURCES if intl.is_fast(spec)})
+            self.assertFalse({"Al Jazeera English", "Deutsche Welle", "Reuters"} & {spec["name"] for spec in again})
+            self.assertFalse(any("fallback_feed" in spec for spec in again))
+            self.assertEqual(len(state["international_source_health"]), len(intl.SOURCES))
+            self.assertEqual(enrich.call_count, 1)
             self.assertEqual(intl.fetch_international_news(
                 set(), self.now + timedelta(minutes=31), state), [])
             self.assertEqual(enrich.call_count, 2)

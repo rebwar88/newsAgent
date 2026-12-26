@@ -43,7 +43,7 @@ before ingesting them, especially AFP/Bloomberg/FT.
 
 ## Cost and network controls
 
-- Every eligible global feed source is checked at most every **10 minutes**.
+- Publishers' own feeds are checked in every five-minute round. Search-index feeds, Al Jazeera and Deutsche Welle are checked at most every **10 minutes**.
 - At most **10** directly accessible full article pages per eligible run.
 - Those checks are shared across source desks, avoiding one noisy desk
   consuming all attempts.

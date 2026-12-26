@@ -370,7 +370,9 @@ class DistributionTests(unittest.TestCase):
             # independent delivery lanes, with network senders replaced by ACK stubs.
             with patch.dict(os.environ, {"NEWS_TRANSLATION_ONLY": "false"}):
                 main.run_agent()
-            self.assertEqual(drain.call_count, 2)
+            # Start of the round, after the quick sources, and at the end.
+            self.assertEqual(drain.call_count, 3)
+            self.assertEqual(drain.call_args_list[1].kwargs["max_per_destination"]["telegram"], 0)
             telegram.assert_not_called()
             wordpress.assert_not_called()
             pna.assert_not_called()
