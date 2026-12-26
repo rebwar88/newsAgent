@@ -17,6 +17,7 @@ import editorial
 import intake_diagnostics
 import live_signals
 import government_bridge
+import microsoft_translator
 from translation_grounding import correct_terms, ground, restore_months
 import health_bridge
 from government_tags import tag as tag_government
@@ -749,13 +750,32 @@ def _lost_text(text, translated):
 
 
 def translate_to_sorani(text):
-    """Free machine translation to Sorani (no Gemini, no API key). Returns None on any failure."""
+    """Free machine translation to Sorani (no Gemini). Returns None on any failure.
+
+    Google is asked first; Microsoft only translates what Google refuses or leaves incomplete.
+    """
     global TRANSLATE_SERVICE_FAILED
     params = {"client": "gtx", "sl": "auto", "tl": "ckb", "dt": "t"}
 
     def note(reason):
         reason = "translation_" + re.sub(r"[^a-z0-9]+", "_", reason.lower())
         TRANSLATE_ERRORS[reason] = TRANSLATE_ERRORS.get(reason, 0) + 1
+
+    asked = []
+
+    def ask_microsoft():
+        if asked:
+            return None
+        asked.append(True)
+        translated, reason = microsoft_translator.translate(text)
+        if translated and _lost_text(text, translated):
+            translated, reason = None, "microsoft_incomplete"
+        if not translated:
+            if reason:
+                note(reason)
+            return None
+        TRANSLATE_ERRORS["translated_by_microsoft"] = TRANSLATE_ERRORS.get("translated_by_microsoft", 0) + 1
+        return correct_terms(text, restore_months(text, translated))
 
     for attempt in range(1 + len(TRANSLATE_RETRY_SECONDS)):
         try:
@@ -764,6 +784,11 @@ def translate_to_sorani(text):
             if not res.ok:
                 note(f"http_{res.status_code}")
                 print(f"Translation service HTTP {res.status_code}.")
+                if res.status_code == 429:
+                    # Google refuses for the whole round, so do not wait for a retry.
+                    translated = ask_microsoft()
+                    if translated:
+                        return translated
             else:
                 segments = res.json()[0]
                 translated = "".join(seg[0] for seg in segments if seg and seg[0]).strip()
@@ -780,12 +805,15 @@ def translate_to_sorani(text):
                         rest = translate_to_sorani(text[label.end():])
                         return f"{translated.strip(' .:،')}: {rest}" if rest else None
                     joined = " ".join(text.split())
-                    return translate_to_sorani(joined) if joined != text else None
+                    return translate_to_sorani(joined) if joined != text else ask_microsoft()
         except (requests.RequestException, ValueError, IndexError, TypeError) as exc:
             note(type(exc).__name__)
             print(f"Translation attempt {attempt + 1} failed ({type(exc).__name__}).")
         if attempt < len(TRANSLATE_RETRY_SECONDS):
             time.sleep(TRANSLATE_RETRY_SECONDS[attempt])
+    translated = ask_microsoft()
+    if translated:
+        return translated
     TRANSLATE_SERVICE_FAILED = True
     return None
 
@@ -1679,6 +1707,7 @@ def run_agent():
     print("Checking for new articles...")
     seen_ids = load_seen_ids()
     state = load_publication_state()
+    microsoft_translator.start(state)
     if INDEPENDENT_DISTRIBUTION:
         distribution.recover(state, PRIVATE_STORE.checkpoint)
         # Reconcile any durable job which was queued before an interrupted preparation cleanup.
