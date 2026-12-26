@@ -109,14 +109,14 @@ class FinanceTests(unittest.TestCase):
                 for _ in range(2):
                     gov.fetch_government_news(set(),state,Mock(),NOW+timedelta(minutes=i*15))
             batches=[c.kwargs["json"]["startUrls"] for c in post.call_args_list]
-            fixed=[b for b in batches if len(b)==16]
+            fixed=[b for b in batches if len(b)==18]
             rotation=[b for b in batches if len(b)==10]
             # In 2 hours: the priority pages every 15 minutes and four rotations over the other 30.
             self.assertEqual(len(fixed)+len(rotation),len(batches))
             self.assertEqual(len(fixed),8)
             self.assertEqual(len(rotation),4)
             self.assertTrue(all({"https://www.facebook.com/mof.gov.iq","https://www.facebook.com/MOF.KRG"}.issubset(b) for b in fixed))
-            self.assertEqual(len({p for b in batches for p in b}),46)
+            self.assertEqual(len({p for b in batches for p in b}),48)
             self.assertTrue(all(c.kwargs["params"]["maxTotalChargeUsd"]==.01 for c in post.call_args_list))
             self.assertTrue(all(c.kwargs["params"]["maxItems"]==8 for c in post.call_args_list))
 

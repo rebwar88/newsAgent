@@ -248,7 +248,7 @@ class BuiltinRegistryTests(unittest.TestCase):
         self.assertEqual(set(fixed), {"page:"+name for name in (
             "alifalihalzaidy", "iraqipmo", "iraqgovspox", "masrourbarzani", "kurdistan", "mof.gov.iq", "mof.krg",
             "iraq.ministry.of.education", "moe.krg.official", "ministry.of.interior.iraq", "krg.moi.official",
-            "mod.mil.iq", "krg.mopa.official", "secmedcell", "iraqicts", "krscpress")})
+            "mod.mil.iq", "krg.mopa.official", "secmedcell", "iraqicts", "krscpress", "inss.iq", "inis.gov.iq")})
         for turn in range(4):
             batch, cursor = gov.choose_batch(sources, pages, now + timedelta(minutes=120*turn), cursor)
             self.assertEqual(len(batch), 10)
@@ -262,7 +262,7 @@ class BuiltinRegistryTests(unittest.TestCase):
     def test_no_manual_variable_required(self):
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":""}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
             result = gov.registry()
-        self.assertEqual(len(result), 46)
+        self.assertEqual(len(result), 48)
         self.assertTrue(result["page:alifalihalzaidy"]["always"])
         self.assertTrue(result["page:iraqipmo"]["always"])
         self.assertIn("page:kurdistan", result)
@@ -281,7 +281,7 @@ class BuiltinRegistryTests(unittest.TestCase):
                             {"url":"https://www.facebook.com/ExtraFixture", "name":"Extra"}])
         with patch.dict(os.environ, {"GOVERNMENT_FACEBOOK_PAGES":extra}), patch.object(gov.media, "FACEBOOK_PAGE_URLS", []):
             result = gov.registry()
-        self.assertEqual(len(result), 47)
+        self.assertEqual(len(result), 49)
         self.assertNotEqual(result["page:mofa.iq"]["name"], "Replacement")
 
 if __name__=="__main__":

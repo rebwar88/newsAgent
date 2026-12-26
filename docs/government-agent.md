@@ -63,5 +63,5 @@ The newsroom supplied additional page links on 2026-12-09. The registry now cont
 - The other pages rotate ten at a time about every 30 minutes, in the same intake, so each gets a turn in about 90 minutes.
 - The provider's price page lists a price per returned post, no start fee and no charge for an empty answer, so more checks do not cost more; more posts do. The caps stay 15 cents a day and 450 cents a month. The rotation leaves 8 cents to the priority pages at midnight UTC and proportionally less later in the day.
 - The window is 24 hours instead of 48.
-- Federal Supreme Court, National Security Service and National Intelligence Service stay pending: their official Facebook page could not be confirmed.
+- The newsroom confirmed the National Security Service and National Intelligence Service pages; they are read with the priority offices. The Federal Supreme Court stays pending: the newsroom rejected the two pages that were found.
 - gov.krd moved its news pages. The finance ministry reader follows the new address, and the same reader now also covers the prime minister and the interior ministry. A statement already received from Facebook is not taken again from the site.
