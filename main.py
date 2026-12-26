@@ -442,13 +442,21 @@ def fetch_telegram_public_channel(channel_username, seen_ids):
         return rows
 
 
-# A line that only invites the reader to open the link is not part of the story.
-LINK_LINE = re.compile(r"[^\w\n]*(?:للمزيد|المزيد|(?:اقرأ|إقرأ|لقراءة) المزيد|للتفاصيل|التفاصيل|لمزيد من التفاصيل|"
-                       r"ادامه مطلب|بیشتر بخوانید|read more|زیاتر بخوێنەوە)[^\w\n]*", re.IGNORECASE)
+# Lines that only point elsewhere (read more, follow us, a bare address) are not
+# part of the story, and a translated web address no longer works.
+FOOTER_LINE = re.compile(
+    r"[^\w\n@]*(?:"
+    r"للمزيد|المزيد|(?:اقرأ|إقرأ|لقراءة) المزيد|(?:لل|ال|لمزيد من ال)تفاصيل(?: (?:على|عبر) الرابط)?|"
+    r"ادامه مطلب|بیشتر بخوانید|read more|زیاتر بخوێنەوە|"
+    r"(?:و?(?:كما )?يمكنكم متابعتنا|تابعونا|تابعنا|تابع حسابنا|اشترك(?:وا)? (?:بقناة|في قناة|بقناتنا|في قناتنا)|"
+    r"follow us|subscribe to)\b.{0,60}|"
+    r"x|twitter|facebook|instagram|youtube|whatsapp|تويتر|فيسبوك|(?:إ|ا)نستغرام|(?:إ|ا)نستقرام|يوتيوب|واتساب|\||"
+    r"@\w+|(?:https?://|www\.|t\.me/)\S+"
+    r")[^\w\n]*", re.IGNORECASE)
 
 
-def without_link_lines(text):
-    return "\n".join(line for line in text.splitlines() if not LINK_LINE.fullmatch(line)).strip()
+def without_footer_lines(text):
+    return "\n".join(line for line in text.splitlines() if not FOOTER_LINE.fullmatch(line)).strip()
 
 
 def _read_telegram_channel(channel_username, seen_ids):
@@ -472,7 +480,7 @@ def _read_telegram_channel(channel_username, seen_ids):
                 text_div = msg.find("div", class_="tgme_widget_message_text")
                 if not text_div:
                     continue
-                content = without_link_lines(text_div.get_text(separator="\n"))
+                content = without_footer_lines(text_div.get_text(separator="\n"))
                 stamp_node = msg.select_one("time[datetime]")
                 try:
                     published = datetime.fromisoformat(stamp_node["datetime"].replace("Z", "+00:00"))
