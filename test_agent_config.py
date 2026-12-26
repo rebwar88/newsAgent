@@ -219,6 +219,14 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(set(jobs), {"one", "two"})
         self.assertEqual(len(calls), len(set(calls)))
 
+    def test_run_log_says_why_translation_did_not_answer(self):
+        with patch.dict(main.TRANSLATE_ERRORS, clear=True), patch.object(main.time, "sleep"), \
+                patch.object(main, "TRANSLATE_SERVICE_FAILED", False), \
+                patch.object(main.requests, "post", side_effect=[
+                    Mock(ok=False, status_code=429), main.requests.ConnectionError(), Mock(ok=False, status_code=429)]):
+            self.assertIsNone(main.translate_to_sorani("text"))
+            self.assertEqual(main.TRANSLATE_ERRORS, {"translation_http_429": 2, "translation_connectionerror": 1})
+
     def test_quick_round_gives_telegram_the_remaining_time(self):
         self.assertEqual([main.final_delivery_seconds(elapsed) for elapsed in (60, 120, 200, 400, 500)],
                          [170, 145, 90, 30, 10])
