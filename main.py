@@ -743,6 +743,11 @@ TRANSLATE_RETRY_SECONDS = (2, 5)
 TRANSLATE_ERRORS = {}  # why the free service did not answer in this run, for the run log
 TRANSLATE_SERVICE_FAILED = False  # set when the free translation service itself is unreachable
 
+def _lost_text(text, translated):
+    """True when a translation is far too short to hold the whole text."""
+    return len(text) >= 60 and len(translated) < len(text) * 0.3
+
+
 def translate_to_sorani(text):
     """Free machine translation to Sorani (no Gemini, no API key). Returns None on any failure."""
     global TRANSLATE_SERVICE_FAILED
@@ -762,8 +767,15 @@ def translate_to_sorani(text):
             else:
                 segments = res.json()[0]
                 translated = "".join(seg[0] for seg in segments if seg and seg[0]).strip()
-                if translated:
+                if translated and not _lost_text(text, translated):
                     return correct_terms(text, restore_months(text, translated))
+                if translated:
+                    # The service sometimes returns only the first line, such as
+                    # "Iran:" above the news itself. Ask again on one line.
+                    note("incomplete")
+                    print("Translation left out most of the text.")
+                    joined = " ".join(text.split())
+                    return translate_to_sorani(joined) if joined != text else None
         except (requests.RequestException, ValueError, IndexError, TypeError) as exc:
             note(type(exc).__name__)
             print(f"Translation attempt {attempt + 1} failed ({type(exc).__name__}).")
