@@ -199,6 +199,26 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(drained[1], (["one"], {"telegram": 0, "pna": 25, "wordpress": 25}))
         self.assertEqual(store.state["last_international_poll_at"], "2026-12-26T00:00:00+00:00")
 
+    def test_stories_are_translated_together_and_each_text_once(self):
+        first, second = threading.Event(), threading.Event()
+        calls, lock = [], threading.Lock()
+        stories = {"The club won the final match. " * 6: "one", "The coach left the team today. " * 6: "two"}
+
+        def translate(text):
+            with lock:
+                calls.append(text)
+                (second if first.is_set() else first).set()
+            self.assertTrue(second.wait(10), "stories were translated one after the other")
+            topic = "یانەکە" if "club" in text else "ڕاهێنەرەکە"
+            return (topic + " لە یاری کۆتاییدا سەرکەوتنێکی گەورەی بەدەست هێنا. " + topic + " ئەمڕۆ ڕۆیشت. ") * 2
+
+        rows = [self.item(id=ident, title="", content=text) for text, ident in stories.items()]
+        with patch.object(main, "translate_to_sorani", side_effect=translate), \
+                patch.object(main.editorial, "find_duplicate", return_value=None):
+            jobs = self.run_agent(rows, load([SPORTS])[0])
+        self.assertEqual(set(jobs), {"one", "two"})
+        self.assertEqual(len(calls), len(set(calls)))
+
     def test_failed_translation_is_tried_again_in_the_same_round(self):
         row = self.item(title="", content="The club won the final match. " * 6)
         translated, calls = self.item()["content"].strip(), []

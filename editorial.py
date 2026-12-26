@@ -1,4 +1,5 @@
 """Editorial policy: topic matching (priority) and duplicate detection across sources and languages."""
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -41,16 +42,23 @@ def normalize(text):
     return " ".join(re.sub(r"[^\w\s$]", " ", text).split())
 
 
-def _term_matches(norm, term):
+@lru_cache(maxsize=None)
+def _term_pattern(term):
+    """Compiled once per policy term: compiling again for every story took a minute per round."""
     key = normalize(term).strip()
     if not key:
-        return False
+        return None
     if re.search(r"[\u0600-\u06ff]", key):
         # Recognize common attached conjunctions/articles and Kurdish/Persian endings,
         # but do not match arbitrary substrings (e.g. country names inside another word).
-        return bool(re.search(r"(?<!\w)(?:و|ب|ل|ال|وال|بال|لل)?"
-                              + re.escape(key) + r"(?:ی|یە|یی|ە|ەکە|ەکان|کان|ان|ها|های|دا|یدا|ەدا|ەوە|یەوە)?(?!\w)", norm))
-    return bool(re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", norm))
+        return re.compile(r"(?<!\w)(?:و|ب|ل|ال|وال|بال|لل)?"
+                          + re.escape(key) + r"(?:ی|یە|یی|ە|ەکە|ەکان|کان|ان|ها|های|دا|یدا|ەدا|ەوە|یەوە)?(?!\w)")
+    return re.compile(r"(?<!\w)" + re.escape(key) + r"(?!\w)")
+
+
+def _term_matches(norm, term):
+    pattern = _term_pattern(term)
+    return bool(pattern and pattern.search(norm))
 
 
 REGIONAL_TOPICS = {
@@ -83,14 +91,19 @@ def assess_relevance(title, body=""):
 
 def match_topics(text):
     """Names of the policy topics the text belongs to (empty list = not a wanted topic)."""
-    norm = normalize(text)
+    return list(_matched_topics(normalize(text)))
+
+
+@lru_cache(maxsize=4096)
+def _matched_topics(norm):
+    """A story is checked by its desk and again by the shared intake; the answer is the same."""
     def has(words):
         return any(_term_matches(norm, w) for w in words)
     matched = []
     for name, spec in load_policy().get("topics", {}).items():
         if ("any" in spec and has(spec["any"])) or ("all" in spec and all(has(group) for group in spec["all"])):
             matched.append(name)
-    return matched
+    return tuple(matched)
 
 
 def fingerprint(text, kind="final"):
