@@ -13,6 +13,7 @@ from distribution_engine import DESTINATIONS
 CONFIG_FILE = Path(__file__).resolve().parent / "agents.json"
 # Same contract as the PayamNewsAggregator agent registry.
 KEY = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+SITE = re.compile(r"(?!www\.)[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 CHANNEL = re.compile(r"[A-Za-z][A-Za-z0-9_]{3,31}")
 # These agents have their own collector code; agents.json controls their routing.
 BUILTIN = ("government", "health", "finance", "news_collection", "international",
@@ -42,7 +43,10 @@ def _source(raw):
         channel = str(raw.get("channel") or "").lstrip("@")
         if not CHANNEL.fullmatch(channel):
             raise ConfigError("invalid telegram channel")
-        return {"type": kind, "channel": channel}
+        site = raw.get("site", "")
+        if site and (not isinstance(site, str) or not SITE.fullmatch(site)):
+            raise ConfigError("invalid channel site")
+        return {"type": kind, "channel": channel, **({"site": site} if site else {})}
     if kind == "rss":
         _https_host(raw.get("url"))
         return {"type": kind, "url": raw["url"], "name": str(raw.get("name") or "")}
@@ -118,6 +122,11 @@ def custom_agents(agents):
 
 def channels(agent):
     return [s["channel"] for s in agent["sources"] if s["type"] == "telegram"]
+
+
+def article_sites(agents):
+    """Channels whose posts link to the full article, with the publisher's site."""
+    return {s["channel"]: s["site"] for a in agents.values() for s in a["sources"] if s.get("site")}
 
 
 def feeds(agent):
