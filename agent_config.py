@@ -45,7 +45,7 @@ def _source(raw):
         return {"type": kind, "channel": channel}
     if kind == "rss":
         _https_host(raw.get("url"))
-        return {"type": kind, "url": raw["url"]}
+        return {"type": kind, "url": raw["url"], "name": str(raw.get("name") or "")}
     if kind == "website":
         host = _https_host(raw.get("url"))
         try:
@@ -122,6 +122,11 @@ def channels(agent):
 
 def feeds(agent):
     return [s["url"] for s in agent["sources"] if s["type"] == "rss"]
+
+
+def feed_names(agent):
+    """Publisher names for feeds whose own title does not say who publishes them."""
+    return {s["url"]: s["name"] for s in agent["sources"] if s["type"] == "rss" and s["name"]}
 
 
 def websites(agent):
