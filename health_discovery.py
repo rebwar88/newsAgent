@@ -24,6 +24,30 @@ def is_event_page(link):
     return any(part in ("event", "events", "calendar") for part in segments)
 
 
+# Standing pages of a site. A sitemap re-dates them, so they look published today.
+SITE_PAGE = re.compile(
+    r"(privacy|cookies?|terms|legal|copyright|disclaimer|accessibility|imprint|community|republishing|editorial)"
+    r"(-(and|of|the|policy|policies|notice|statement|terms|conditions|use|service|privacy|cookies?|legal"
+    r"|copyright|disclaimer|accessibility|standards|guidelines|media|republishing))*"
+    r"|(contact|about)(-us)?|sobre-nosotros|resources-for-media|newsletters?|subscribe|careers|jobs"
+    r"|donate|giving|site-?map|log-?in|sign-?(in|up)|faqs?|our-(team|people|charter)|who-we-are")
+ABOUT_SECTION = re.compile(r"about(-us)?|sobre-nosotros|who-we-are|careers|jobs|legal")
+NEWS_SECTION = re.compile(r"news|newsroom|press|press-releases?|media-releases?|stories|articles?|blog|\d{4}")
+
+
+def is_site_page(link):
+    """Terms, privacy, contact and "about us" pages are not news. A story filed
+    under such a section ("/about-us/news/...") still is."""
+    segments = [re.sub(r"\.(html?|aspx?|php)$", "", part)
+                for part in urlparse(link).path.lower().split("/") if part]
+    if not segments:
+        return True
+    if SITE_PAGE.fullmatch(segments[-1]):
+        return True
+    return (any(ABOUT_SECTION.fullmatch(part) for part in segments[:-1])
+            and not any(NEWS_SECTION.fullmatch(part) for part in segments))
+
+
 def clean(value):
     text = BeautifulSoup(html.unescape(str(value or "")), "html.parser").get_text(" ")
     return " ".join(text.split())
@@ -47,7 +71,7 @@ def fresh(value, now=None):
 
 def item(source, method, title, link, content="", published=None, level="summary", **extra):
     title, link = clean(title), str(link or "").strip()
-    if len(title) < 12 or urlparse(link).scheme != "https" or is_event_page(link) or not fresh(published):
+    if len(title) < 12 or urlparse(link).scheme != "https" or is_event_page(link) or is_site_page(link) or not fresh(published):
         return None
     row = dict(title=title[:500], link=link, content=clean(content)[:60000],
                content_level=level if content else "headline", source=source["url"],
@@ -240,6 +264,8 @@ def sitemap(source, fetch):
             if not modified or not fresh(modified) or parsed.hostname != host or not parsed.path.startswith(prefix):
                 continue
             slug = parsed.path.rstrip("/").rsplit("/", 1)[-1].replace("-", " ")
+            if not title and len(slug.split()) < 2:
+                continue  # a section such as /fr/environnement, not a story
             row = item(source, "sitemap", title or slug, loc, "", modified)
             if row:
                 rows.append(row)
