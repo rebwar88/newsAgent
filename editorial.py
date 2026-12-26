@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 POLICY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "editorial_policy.json")
 DEFAULT_POLICY = {"unmatched_max_age_minutes": 30,
                   "duplicate": {"window_hours": 48, "jaccard": 0.45, "overlap": 0.6, "overlap_without_numbers": 0.75},
-                  "topics": {}}
+                  "topics": {}, "world_events": {}}
 MAX_FINGERPRINTS = 120
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _policy_cache = None
@@ -87,6 +87,63 @@ def assess_relevance(title, body=""):
     return {"score": score, "topics": sorted(topics),
             "headline_topics": sorted(headline_topics), "lead_topics": sorted(lead_topics),
             "regional_match": bool(topics), "all_topics": sorted(all_topics)}
+
+
+def world_event(title, now=None):
+    """Key of a major event outside the region ("war:ukraine", "disaster", ...), or "".
+
+    Major events only: war between states, a truce or coup, a strong
+    or deadly earthquake, and disasters with many deaths. Only the headline counts,
+    because a passing mention in the text is not the event. Word lists and limits
+    are in editorial_policy.json under "world_events".
+    """
+    rules = load_policy().get("world_events") or {}
+    raw = str(title or "").strip()[:300]
+    norm = normalize(raw)
+    # A question or a retrospective reports no new event.
+    if not rules or re.search(r"[?؟]", raw) or _any_term(norm, rules["excluded"]) or _names_past_year(norm, now):
+        return ""
+    if _any_term(norm, rules["tsunami"]):
+        return "disaster:tsunami"
+    deaths = _death_count(norm, rules["deaths"])
+    if _any_term(norm, rules["earthquake"]):
+        # "7.1" is a strength; a bare "7" only beside the word (seven may also be injured).
+        magnitude = max((float(n) for pair in re.findall(
+            r"(?<![\d.])(\d\.\d)(?![\d.])|(?:magnitude|بقوة|بقوه|بزرگی|شدت|بەهێزی|گوڕی|هێزی)\s+(\d)(?![\d.])",
+            raw.lower().translate(_DIGITS).replace(",", ".").replace("٫", ".")) for n in pair if n), default=0)
+        return "disaster:earthquake" if magnitude >= rules["min_magnitude"] or deaths >= rules["min_deaths"] else ""
+    theatre = next((name for name, words in rules["theatres"].items() if _any_term(norm, words)), "")
+    if _any_term(norm, rules["upheaval"]):
+        return "upheaval:" + theatre
+    if theatre and _any_term(norm, rules["deal"]):
+        return "truce:" + theatre
+    if theatre and _any_term(norm, rules["attack"]):
+        return "war:" + theatre
+    if deaths >= rules["min_deaths"] and _any_term(norm, rules["disaster"]):
+        return "disaster:" + str(deaths)
+    return ""
+
+
+def _any_term(norm, words):
+    return any(_term_matches(norm, word) for word in words)
+
+
+def _names_past_year(norm, now=None):
+    year = (now or datetime.now(timezone.utc)).year
+    # Persian years begin in March, so the running one is 622 or 621 behind.
+    return any(int(n) < (year if int(n) >= 1900 else year - 622)
+               for n in re.findall(r"(?<!\d)(1[34]\d\d|19\d\d|20\d\d)(?!\d)", norm))
+
+
+def _death_count(norm, words):
+    """Largest number close to a word for deaths ("death toll in Peru rises to 73")."""
+    tokens = norm.split()
+    found = 0
+    for index, token in enumerate(tokens):
+        if token.isdigit() and len(token) <= 6 and _any_term(
+                " ".join(tokens[max(0, index - 6):index + 4]), words):
+            found = max(found, int(token))
+    return found
 
 
 def match_topics(text):

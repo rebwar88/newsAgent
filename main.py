@@ -1324,6 +1324,8 @@ def choose_pending(items, state, attempted, now=None):
     wanted = [item for item in available if item.get("topics", ["legacy"])]
     if wanted:
         available = wanted
+    # News of the region goes before major events elsewhere.
+    available = [item for item in available if item.get("topics") != ["world"]] or available
     if not available:
         return None
     turns = state.get("source_turns", {})
@@ -1631,6 +1633,19 @@ def final_delivery_seconds(elapsed):
     return max(10, min(90, 430 - elapsed), min(170, 265 - elapsed))
 
 
+def world_event_is_new(state, key, now=None):
+    """One story per major world event per hour: twenty sources report the same strike."""
+    now = now or datetime.now(timezone.utc)
+    gap = timedelta(minutes=editorial.load_policy()["world_events"]["same_event_minutes"])
+    recent = {name: at for name, at in state.get("world_events", {}).items()
+              if now - datetime.fromisoformat(at) < gap}
+    new = key not in recent
+    if new:
+        recent[key] = now.isoformat()
+    state["world_events"] = recent
+    return new
+
+
 def live_relevance(item, accepted, outcome):
     """A rejected story is collected again every round; report its rejection once."""
     if accepted:
@@ -1826,6 +1841,14 @@ def accept_collected(state, seen_ids, new_items, collection_counts, source_count
             outcome = "accepted_agent_policy"
         elif assessment["regional_match"]:
             outcome = "accepted_regional_match"
+        elif world_key := editorial.world_event(candidate.get("title", "")):
+            candidate["topics"] = ["world"]
+            if world_event_is_new(state, world_key):
+                outcome = "accepted_world_event"
+            else:
+                # Not looked at again: it would return as old news once the hour is over.
+                outcome = "rejected_world_event_covered"
+                seen_ids.add(candidate["id"])
         else:
             outcome = "rejected_no_regional_match"
             print("Collection relevance rejected: " + source_key(candidate))
@@ -1833,6 +1856,8 @@ def accept_collected(state, seen_ids, new_items, collection_counts, source_count
         live_relevance(candidate, outcome.startswith("accepted_"), outcome)
         if outcome.startswith("accepted_"):
             accepted.append(candidate)
+    if relevance_counts["outcomes"].get("rejected_world_event_covered"):
+        save_seen_ids(seen_ids)
     print(f"Collection relevance: {len(accepted)}/{len(new_items)} candidates accepted.")
     print("INTAKE_RELEVANCE_COUNTS " + json.dumps(relevance_counts, ensure_ascii=False, sort_keys=True))
     new_items = accepted
