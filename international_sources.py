@@ -108,7 +108,7 @@ CONFLICT = re.compile(
     r"|جنگ|حمله|موشک|پهپاد|انفجار|بمباران|آمریکا|اسرائیل|هسته‌ای|تحریم"
     r"|مذاکره|آتش‌بس|نظامی|امنیت|تنگه هرمز"
     r"|حرب|هجوم|هجمات|قصف|صاروخ|مسيرة|انفجار|النووي|عقوبات|هدنة|وقف إطلاق النار"
-    r"|إسرائيل|اسرائيل|أمريكا|امريكا|واشنطن|مفاوضات|عسكري|أمني|هرمز",
+    r"|إسرائيل|اسرائيل|أمريكا|امريكا|أميرك|أمريكي|الحصار|واشنطن|مفاوضات|عسكري|أمني|هرمز",
     re.IGNORECASE
 )
 
@@ -140,7 +140,7 @@ def is_relevant(title, summary=""):
     }
     assessment = editorial.assess_relevance(title, summary)
     if not assessment["regional_match"]:
-        return False
+        return bool(editorial.world_event(title))
     topics = set(assessment["topics"])
     # Iran-only culture, sport and general-interest headlines are not part of
     # this collector's remit. Iran stories qualify when they concern conflict,
