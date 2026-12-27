@@ -229,7 +229,7 @@ def _article_text(soup, strict=False, host=""):
     dedicated = {"knnc.net": ".deatil-text", "westganews.net": ".detail",
                  "peyam.net": ".dreje_rast", "pukmedia.com": ".detailright",
                  "kirkuknow.com": ".details-news", "awene.com": ".viewdesc",
-                 "gksat.tv": ".detail", "hawlati.co": "#detailContent", "sorani.anf-news.com": "section#page-article"}
+                 "gksat.tv": ".detail:has(> p)", "hawlati.co": "#detailContent", "sorani.anf-news.com": "section#page-article"}
     if host in dedicated:
         root = soup.select_one(dedicated[host])
         if root:

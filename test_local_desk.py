@@ -113,6 +113,12 @@ class FirstDateTests(unittest.TestCase):
         self.assertEqual(self.date("<li>2026-12-27</li>").isoformat(), "2026-12-27T00:00:00+03:00")
         self.assertIsNone(self.date("<p>لە ساڵی 2017</p>"))
 
+    def test_page_with_two_detail_boxes_gives_the_story(self):
+        story = "سەرۆک کۆماری ئێران دەڵێت مووچە لە ساڵی داهاتوودا زیاد دەکرێت. " * 4
+        page = BeautifulSoup(f'<div class="detail"><h1>مووچەی ئێران زیاد دەکرێت</h1><div>01:05 PM</div></div>'
+                             f'<div class="detail"><img><p>{story}</p></div>', "html.parser")
+        self.assertIn("مووچە", ks._article_text(page, True, "gksat.tv")[1])
+
 
 if __name__ == "__main__":
     unittest.main()
