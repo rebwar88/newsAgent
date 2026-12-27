@@ -55,9 +55,11 @@ def correct_terms(source, translated):
 
 
 def restore_months(source, translated):
-    """December comes back as January, and "15 November" as "the 15th of this month"."""
+    """December comes back as January, "27 January" as "27 of 1", "15 November" as "the 15th of this month"."""
     if DECEMBER.search(source) and not JANUARY.search(source):
         translated = translated.replace("کانوونی دووەم", "کانوونی یەکەم")
+    if JANUARY.search(source):
+        translated = re.sub(r"(?<=[0-9٠-٩]ی )[1١](?![\w./:%])", "کانوونی دووەم", translated)
     if NOVEMBER.search(source) and not THIS_MONTH.search(source):
         translated = re.sub(r"(?<=[0-9٠-٩]ی )ئەم مانگە", "تشرینی دووەم", translated)
     return translated
