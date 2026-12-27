@@ -36,7 +36,7 @@ class ConfigTests(unittest.TestCase):
         for key in agent_config.BUILTIN:
             expected = {"pna"} if key == "health" else set(de.DESTINATIONS)
             self.assertEqual(set(agents[key]["destinations"]), expected, key)
-        self.assertEqual(len(agent_config.channels(agents["telegram"])), 18)
+        self.assertEqual(len(agent_config.channels(agents["telegram"])), 22)
 
     def test_shipped_sources_are_listed_once(self):
         agents = agent_config.load()[0]

@@ -29,6 +29,7 @@ import distribution_engine as distribution
 from distribution_transports import send_json as send_distribution_json, agent_metadata
 import full_stories
 from international_sources import fetch_international_news, international_snapshot, is_relevant, INTERNATIONAL_STATE_KEYS
+import kurdish_sources
 from kurdish_sources import fetch_kurdish_news
 from international_article_text import has_complete_international_evidence
 import agent_config
@@ -438,7 +439,7 @@ def collect_international_channels(agent, seen_ids):
         published = item.get("source_published_at")
         if published and datetime.now(timezone.utc) - datetime.fromisoformat(published) > INTERNATIONAL_CHANNEL_MAX_AGE:
             live_relevance({**item, "agent_key": agent["key"]}, False, "rejected_too_old")
-        elif not is_relevant(item.get("title", ""), item.get("content", "")):
+        elif not (is_relevant(item.get("title", ""), item.get("content", "")) or editorial.local_desk_match(item)):
             live_relevance({**item, "agent_key": agent["key"]}, False, "rejected_no_regional_match")
         else:
             fresh.append(item)
@@ -1813,7 +1814,8 @@ def run_agent():
         add_collected("rss", "news_collection", fetch_rss_news(seen_ids))
     if AGENTS["kurdish"]["enabled"]:
         live_signals.set_agent("kurdish")
-        add_collected("kurdish", "kurdish", fetch_kurdish_news(seen_ids))
+        add_collected("kurdish", "kurdish", fetch_kurdish_news(
+            seen_ids, checks=state.setdefault("kurdish_page_checks", {})))
     if AGENTS["telegram"]["enabled"]:
         live_signals.set_agent("telegram")
         with ThreadPoolExecutor(max_workers=SOURCE_READERS) as pool:
@@ -1920,6 +1922,9 @@ def accept_collected(state, seen_ids, new_items, collection_counts, source_count
             outcome = "accepted_agent_policy"
         elif assessment["regional_match"]:
             outcome = "accepted_regional_match"
+        elif editorial.local_desk_match(candidate):
+            candidate["topics"] = ["local-desk"]
+            outcome = "accepted_local_desk"
         elif world_key := editorial.world_event(candidate.get("title", "")):
             candidate["topics"] = ["world"]
             if world_event_is_new(state, world_key):
@@ -1931,6 +1936,9 @@ def accept_collected(state, seen_ids, new_items, collection_counts, source_count
         else:
             outcome = "rejected_no_regional_match"
             print("Collection relevance rejected: " + source_key(candidate))
+            if str(candidate["id"]).startswith("kurdish:"):
+                # Free the site's next read for a newer story.
+                kurdish_sources.set_aside(state.setdefault("kurdish_page_checks", {}), candidate["id"], "rejected")
         intake_diagnostics.record_relevance(candidate, outcome, relevance_counts)
         live_relevance(candidate, outcome.startswith("accepted_"), outcome)
         if outcome.startswith("accepted_"):

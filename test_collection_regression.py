@@ -100,8 +100,15 @@ class WebsiteTests(unittest.TestCase):
             "Hengaw": "https://hengaw.org/ckb/content/news-sentences-2026-11-25-18300",
             "ANHA": "https://hawarnews.com/kr/yekitiya-ezdiyan-ferzkirina-biransa-ola-islami-li-ser-xwendekaren-ezdi-red-kir",
             "ANF": "https://sorani.anf-news.com/کوردستان/example-news-93529",
+            "PUKMEDIA": "https://pukmedia.com/KS/Details/215916",
+            "KDP.info": "https://kdp.info/ckb/a/117164",
+            "KirkukNow": "https://kirkuknow.com/ku/news/71880",
+            "Awene": "https://www.awene.com/detail?article=143103",
+            "Gali Kurdistan": "https://gksat.tv/KU/Details/174213",
+            "Hawlati": "https://hawlati.co/KU/Details/3860",
+            "Peregraf": "https://peregraf.com/ku/report/7229",
         }
-        self.assertEqual(len(ks.SITES), 13)
+        self.assertEqual(len(ks.SITES), 20)
         for name, url in samples.items():
             with self.subTest(source=name):
                 spec = next(s for s in ks.SITES if s["name"] == name)

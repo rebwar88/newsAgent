@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 POLICY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "editorial_policy.json")
 DEFAULT_POLICY = {"unmatched_max_age_minutes": 30,
                   "duplicate": {"window_hours": 48, "jaccard": 0.45, "overlap": 0.6, "overlap_without_numbers": 0.75},
-                  "topics": {}, "world_events": {}}
+                  "topics": {}, "world_events": {}, "local_desk": {}}
 MAX_FINGERPRINTS = 120
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _policy_cache = None
@@ -36,6 +36,8 @@ def load_policy():
 def normalize(text):
     text = unicodedata.normalize("NFKC", str(text or "")).lower().translate(_DIGITS)
     text = text.replace("ي", "ی").replace("ى", "ی").replace("ك", "ک").replace("ۀ", "ه").replace("ة", "ە")
+    # Older Kurdish spelling writes "ە" as "ه" with a zero-width non-joiner ("هه‌ولێر").
+    text = text.replace("ه\u200c", "ە")
     text = re.sub(r"[\u064B-\u065F\u0670\u200c\u200d\u0640]", "", text)
     text = text.translate(str.maketrans("أإآٱە", "ااااە"))
     text = re.sub(r"https?://\S+|www\.\S+|@\w+|#\w+", " ", text)
@@ -87,6 +89,26 @@ def assess_relevance(title, body=""):
     return {"score": score, "topics": sorted(topics),
             "headline_topics": sorted(headline_topics), "lead_topics": sorted(lead_topics),
             "regional_match": bool(topics), "all_topics": sorted(all_topics)}
+
+
+def local_desk_match(item):
+    """A story by an Iraqi or Kurdistan newsroom about home, although it names no place.
+
+    A local publisher writes "the oil ministry" or "the traffic police" without
+    saying of which country. The same words from a foreign publisher prove
+    nothing, so they count only for the newsrooms in "local_desk" of
+    editorial_policy.json. A headline that names a foreign place stays out.
+    """
+    rules = load_policy().get("local_desk") or {}
+    names = {str(item.get("source_name") or ""), str(item.get("source") or "")}
+    names |= {channel for name in names for channel in re.findall(r"@(\w+)", name)}
+    if not rules or not names & set(rules["newsrooms"]):
+        return False
+    body = str(item.get("content") or "").strip()
+    title = str(item.get("title") or "").strip() or body.split("\n", 1)[0][:200]
+    if _any_term(normalize(title), rules["foreign"]):
+        return False
+    return _any_term(normalize(title + " " + body[:400]), rules["any"])
 
 
 def world_event(title, now=None):
