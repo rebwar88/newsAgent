@@ -53,8 +53,15 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIsNotNone(intl._item(entry(hours=2), spec("Reuters"), NOW))
 
     def test_index_label_that_differs_from_our_name_is_removed(self):
-        item = intl._item(entry(source="AFP.com", href="https://www.afp.com"), spec("AFP"), NOW)
+        item = intl._item(entry(source="CNN International", href="https://edition.cnn.com"), spec("CNN"), NOW)
         self.assertEqual(item["title"], HEADLINE)
+
+    def test_newest_headlines_come_first_when_the_index_is_unsorted(self):
+        rows = [entry(f"Iraq announces security measure number {n}", hours=h) for n, h in enumerate((2, 2, 2, 2, 0))]
+        with patch.object(intl.requests, "get", return_value=Mock(status_code=200, content=b"x")), \
+             patch.object(intl.feedparser, "parse", return_value=Mock(entries=rows)):
+            found = intl._fetch_feed_url(spec("Reuters"), "https://news.google.com/rss", NOW, set())
+        self.assertEqual(found[0]["title"], "Iraq announces security measure number 4")
 
     def test_waiting_alert_is_not_collected_again(self):
         (item,) = self.collect({"Reuters": [entry()]})
@@ -62,8 +69,13 @@ class DiscoveryTests(unittest.TestCase):
             {"pending_items": [item]})), [])
 
     def test_alert_feeds_ask_the_index_for_recent_hours(self):
-        for name in ("Reuters", "AFP", "CNN"):
-            self.assertIn("when%3A6h", spec(name)["feed"])
+        self.assertIn("reuters.com%2Fworld%2Fmiddle-east+when%3A6h", spec("Reuters")["feed"])
+        for feed in (spec("Reuters")["fallback_feed"], spec("CNN")["feed"]):
+            self.assertIn("when%3A6h", feed)
+
+    def test_afp_fact_check_pages_are_not_news_alerts(self):
+        found = entry(source="AFP Fact Check", href="https://factcheck.afp.com")
+        self.assertEqual(self.collect({"AFP": [found]}), [])
 
 
 class PreparationTests(unittest.TestCase):

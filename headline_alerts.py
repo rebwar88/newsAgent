@@ -1,18 +1,18 @@
 """Attributed one-sentence alerts for publishers whose article text we may not read.
 
-Reuters, AFP, CNN and the BBC refuse automated readers or licence their text, so
-only the public headline is used: translated, credited to the publisher, with
-the time and link. Alerts go to PNA only, where a journalist opens the link.
+Reuters, CNN and the BBC refuse automated readers or licence their text, so only
+the public headline is used: translated, credited to the publisher, with the
+time and link. Alerts go to PNA only, where a journalist opens the link.
 """
 from datetime import timedelta
 
 import editorial
 
 # English names as in international_sources.SOURCES. BBC Persian is left out:
-# its official Telegram channel already brings the news itself.
+# its official Telegram channel already brings the news itself. AFP is too: its
+# public site holds fact checks, not its news reports.
 PUBLISHERS = {
     "Reuters": "ڕۆیتەرز",
-    "AFP": "فرانس پرێس",
     "CNN": "CNN",
     "BBC Arabic": "BBC عەرەبی",
     "BBC English": "BBC",

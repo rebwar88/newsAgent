@@ -21,17 +21,29 @@ from international_article_text import enrich_international_item, can_read_full_
 
 # Prefer publishers' own active feeds. Google News indexes Reuters/AP/CNN:
 # their historical public RSS endpoints are unreliable/unmaintained.
-def google_publisher_feed(domain, window="2d"):
+def google_publisher_feed(domain):
     # Geographic and institutional coverage agreed for NewsAgent: four Kurdish regions,
     # Iraq, its neighbours, the Middle East and the wider Muslim world.
     query = (f"site:{domain} (Kurdish OR Kurdistan OR Iraq OR Iraqi OR Iran OR "
              f"Turkey OR Syria OR Saudi OR Jordan OR Palestine OR Gaza OR "
              f"Lebanon OR Israel OR Yemen OR Qatar OR UAE OR Egypt OR Pakistan OR "
              f"Indonesia OR Malaysia OR Afghanistan OR Bangladesh OR "
-             f"'Middle East' OR 'Islamic world' OR 'Muslim world') when:{window}")
+             f"'Middle East' OR 'Islamic world' OR 'Muslim world') when:2d")
+    return _google_feed(query)
+
+
+def google_recent_feed(scope):
+    """Headlines of the last hours for alerts. The index ignores "when" in a long query, so keep it short."""
+    return _google_feed(f"site:{scope} when:6h")
+
+
+def _google_feed(query):
     return "https://news.google.com/rss/search?" + urlencode(
         {"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"}
     )
+
+
+ALERT_REGION = "(Iraq OR Iran OR Syria OR Turkey OR Israel OR Kurdish OR Gaza OR Lebanon)"
 
 
 SOURCES = (
@@ -43,11 +55,12 @@ SOURCES = (
      "domains": ("washingtonpost.com",), "kind": "google"},
     {"name": "Middle East Eye", "feed": "https://www.middleeasteye.net/rss",
      "domains": ("middleeasteye.net",), "kind": "official"},
-    {"name": "Reuters", "feed": google_publisher_feed("reuters.com", window="6h"),
-     "domains": ("reuters.com",), "kind": "google"},
+    {"name": "Reuters", "feed": google_recent_feed("reuters.com/world/middle-east"),
+     "domains": ("reuters.com",), "kind": "google",
+     "fallback_feed": google_recent_feed("reuters.com " + ALERT_REGION)},
     {"name": "Associated Press", "feed": google_publisher_feed("apnews.com"),
      "domains": ("apnews.com",), "kind": "google"},
-    {"name": "CNN", "feed": google_publisher_feed("cnn.com", window="6h"),
+    {"name": "CNN", "feed": google_recent_feed("cnn.com " + ALERT_REGION),
      "domains": ("cnn.com",), "kind": "google"},
     {"name": "BBC Persian", "feed": "https://feeds.bbci.co.uk/persian/rss.xml",
      "domains": ("bbc.com", "bbc.co.uk"), "kind": "official"},
@@ -59,7 +72,7 @@ SOURCES = (
     # Eight additional editorial organizations, with two language desks for
     # France24 and Iran International. RSS is for discovery; publication still
     # requires verifiable full-article facts and access rights.
-    {"name": "AFP", "feed": google_publisher_feed("afp.com", window="6h"),
+    {"name": "AFP", "feed": google_publisher_feed("afp.com"),
      "domains": ("afp.com",), "kind": "google"},
     {"name": "Al Jazeera English", "feed": "https://www.aljazeera.com/xml/rss/all.xml",
      "domains": ("aljazeera.com",), "kind": "official",
@@ -267,7 +280,11 @@ def _fetch_feed_url(spec, feed_url, now, seen_ids, kind=None, errors=None):
             return []
         active_spec = dict(spec, kind=kind or spec["kind"])
         found = []
-        for entry in feed.entries[:MAX_FEED_ENTRIES]:
+        entries = feed.entries
+        if spec["name"] in headline_alerts.PUBLISHERS:
+            # The search index does not list by time; take the newest alerts first.
+            entries = sorted(entries, key=lambda entry: tuple(entry.get("published_parsed") or ()), reverse=True)
+        for entry in entries[:MAX_FEED_ENTRIES]:
             item = _item(entry, active_spec, now)
             if item and item["id"] not in seen_ids:
                 found.append(item)
