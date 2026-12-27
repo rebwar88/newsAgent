@@ -2,11 +2,16 @@
 from concurrent.futures import ThreadPoolExecutor
 import kurdish_sources as ks
 ks.MAX_NEW_READS_PER_SITE = 6
-NEW = {"Rudaw", "PUKMEDIA", "KDP.info", "KirkukNow", "Awene", "Lvin", "Gali Kurdistan", "Hawlati", "Peregraf", "Gulan", "Draw"}
+NEW = {"Rudaw", "PUKMEDIA", "KDP.info", "KirkukNow", "Awene", "Gali Kurdistan", "Hawlati", "Peregraf", "Draw"}
 def run(spec):
     checks = {}
     items, ok = ks._read_site(spec, set(), checks)
     rows = [f"RESULT {spec['name']} readable={ok} items={len(items)} aside={len(checks)}"]
+    home = ks._read_html(spec["url"], spec["host"])
+    links = list(dict.fromkeys(u for a in (home.select("a[href]") if home else []) if (u := ks._article_url(a["href"], spec))))
+    for u in links[-2:]:
+        page = ks._read_html(u, spec["host"])
+        rows.append(f"OLDEST {u[-50:]} {page and ks._published_at(page, spec['host'])}")
     rows += [f"ITEM {spec['name']} | {i['source_published_at']} | {len(i['content'])} | {i['title'][:70]} | {i['content'][:60]!r} ... {i['content'][-50:]!r}" for i in items[:4]]
     if not items:
         home = ks._read_html(spec["url"], spec["host"])

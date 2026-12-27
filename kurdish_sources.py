@@ -55,16 +55,12 @@ SITES = (
      "pattern": r"^/ku/news/\d+/?$", "query": None, "strict": True},
     {"name": "Awene", "url": "https://www.awene.com/", "host": "awene.com",
      "pattern": r"^/detail$", "query": "article", "strict": True},
-    {"name": "Lvin", "url": "https://lvinpress.com/", "host": "lvinpress.com",
-     "pattern": r"^/(?:news/[a-z]+|gshty|birura)/\d+/?$", "query": None, "strict": True},
     {"name": "Gali Kurdistan", "url": "https://gksat.tv/", "host": "gksat.tv",
      "pattern": r"^/KU/Details/\d+/?$", "query": None, "strict": True},
     {"name": "Hawlati", "url": "https://hawlati.co/KU/news-all", "host": "hawlati.co",
      "pattern": r"^/KU/Details/\d+/?$", "query": None, "strict": True},
     {"name": "Peregraf", "url": "https://peregraf.com/ku", "host": "peregraf.com",
      "pattern": r"^/ku/(?:news|report|investigation)/\d+/?$", "query": None, "strict": True},
-    {"name": "Gulan", "url": "https://www.gulanmedia.com/so", "host": "gulanmedia.com",
-     "pattern": r"^/so/story/\d+(?:/[^/]+)?/?$", "query": None, "strict": True},
     {"name": "Draw", "url": "https://drawmedia.net/news/kurdistan", "host": "drawmedia.net",
      "pattern": r"^/news/[a-z]*/\d+-[^/]+/?$", "query": None, "strict": True},
 )
@@ -230,7 +226,10 @@ def _article_text(soup, strict=False, host=""):
         node.decompose()
     # Legacy ASP.NET sites often use div/br instead of p tags.
     dedicated = {"knnc.net": ".deatil-text", "westganews.net": ".detail",
-                 "peyam.net": ".dreje_rast", "sorani.anf-news.com": "section#page-article"}
+                 "peyam.net": ".dreje_rast", "pukmedia.com": ".detailright",
+                 "kirkuknow.com": ".details-news", "awene.com": ".viewdesc",
+                 "gksat.tv": ".detail", "hawlati.co": "#detailContent",
+                 "drawmedia.net": ".wysiwyg", "sorani.anf-news.com": "section#page-article"}
     if host in dedicated:
         root = soup.select_one(dedicated[host])
         if root:
@@ -328,7 +327,36 @@ def _article_text(soup, strict=False, host=""):
     return None
 
 
+KURDISH_MONTHS = {"کانوونی دووەم": 1, "شوبات": 2, "ئازار": 3, "نیسان": 4, "ئایار": 5,
+                  "حوزەیران": 6, "تەمووز": 7, "ئاب": 8, "ئەیلوول": 9,
+                  "تشرینی یەکەم": 10, "تشرینی دووەم": 11, "کانوونی یەکەم": 12}
+# These sites print the story's own date as the first date on the page.
+FIRST_DATE_HOSTS = ("pukmedia.com", "kirkuknow.com", "awene.com", "gksat.tv", "hawlati.co", "drawmedia.net")
+
+
+def _first_date(soup):
+    """First text on the page that is nothing but a date, with its time if printed."""
+    zone = timezone(timedelta(hours=3))
+    for text in soup.find_all(string=re.compile(r"20\d\d")):
+        if text.parent.name in ("script", "style", "title"):
+            continue
+        value = " ".join(str(text).split())
+        match = re.fullmatch(r"(?:(\d{1,2}):(\d{2}) (AM|PM) - )?(20\d\d)[-/](\d{1,2})[-/](\d{1,2})", value)
+        named = re.fullmatch(r"\D{0,30}?(\d{1,2}) (\D+) (20\d\d)", value)
+        try:
+            if match:
+                hour = int(match[1]) % 12 + (12 if match[3] == "PM" else 0) if match[1] else 0
+                return datetime(int(match[4]), int(match[5]), int(match[6]), hour, int(match[2] or 0), tzinfo=zone)
+            if named and named[2] in KURDISH_MONTHS:
+                return datetime(int(named[3]), KURDISH_MONTHS[named[2]], int(named[1]), tzinfo=zone)
+        except ValueError:
+            continue
+    return None
+
+
 def _published_at(soup, host=""):
+    if host in FIRST_DATE_HOSTS:
+        return _first_date(soup)
     # Verified publisher-specific date containers from the live DOM probe.
     zone = timezone(timedelta(hours=3))
     if host == "sorani.anf-news.com":
@@ -336,10 +364,7 @@ def _published_at(soup, host=""):
         if node:
             value = node.get_text(" ", strip=True)
             value = re.sub(r"[\u200c\u200d\u0640]", "", value)
-            months = {"کانوونی دووەم": 1, "شوبات": 2, "ئازار": 3, "نیسان": 4, "ئایار": 5,
-                      "حوزەیران": 6, "تەمووز": 7, "ئاب": 8, "ئەیلوول": 9,
-                      "تشرینی یەکەم": 10, "تشرینی دووەم": 11, "کانوونی یەکەم": 12}
-            for month, number in months.items():
+            for month, number in KURDISH_MONTHS.items():
                 match = re.search(r"(\d{1,2})\s+" + re.escape(month) + r"\s+(\d{4}),?\s+(\d{1,2}):(\d{2})", value)
                 if match:
                     try:
