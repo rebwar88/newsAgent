@@ -15,19 +15,20 @@ from urllib.parse import urlencode, urlparse
 import feedparser
 import requests
 from bs4 import BeautifulSoup
+import headline_alerts
 import live_signals
 from international_article_text import enrich_international_item, can_read_full_article
 
 # Prefer publishers' own active feeds. Google News indexes Reuters/AP/CNN:
 # their historical public RSS endpoints are unreliable/unmaintained.
-def google_publisher_feed(domain):
+def google_publisher_feed(domain, window="2d"):
     # Geographic and institutional coverage agreed for NewsAgent: four Kurdish regions,
     # Iraq, its neighbours, the Middle East and the wider Muslim world.
     query = (f"site:{domain} (Kurdish OR Kurdistan OR Iraq OR Iraqi OR Iran OR "
              f"Turkey OR Syria OR Saudi OR Jordan OR Palestine OR Gaza OR "
              f"Lebanon OR Israel OR Yemen OR Qatar OR UAE OR Egypt OR Pakistan OR "
              f"Indonesia OR Malaysia OR Afghanistan OR Bangladesh OR "
-             f"'Middle East' OR 'Islamic world' OR 'Muslim world') when:2d")
+             f"'Middle East' OR 'Islamic world' OR 'Muslim world') when:{window}")
     return "https://news.google.com/rss/search?" + urlencode(
         {"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"}
     )
@@ -42,11 +43,11 @@ SOURCES = (
      "domains": ("washingtonpost.com",), "kind": "google"},
     {"name": "Middle East Eye", "feed": "https://www.middleeasteye.net/rss",
      "domains": ("middleeasteye.net",), "kind": "official"},
-    {"name": "Reuters", "feed": google_publisher_feed("reuters.com"),
+    {"name": "Reuters", "feed": google_publisher_feed("reuters.com", window="6h"),
      "domains": ("reuters.com",), "kind": "google"},
     {"name": "Associated Press", "feed": google_publisher_feed("apnews.com"),
      "domains": ("apnews.com",), "kind": "google"},
-    {"name": "CNN", "feed": google_publisher_feed("cnn.com"),
+    {"name": "CNN", "feed": google_publisher_feed("cnn.com", window="6h"),
      "domains": ("cnn.com",), "kind": "google"},
     {"name": "BBC Persian", "feed": "https://feeds.bbci.co.uk/persian/rss.xml",
      "domains": ("bbc.com", "bbc.co.uk"), "kind": "official"},
@@ -58,7 +59,7 @@ SOURCES = (
     # Eight additional editorial organizations, with two language desks for
     # France24 and Iran International. RSS is for discovery; publication still
     # requires verifiable full-article facts and access rights.
-    {"name": "AFP", "feed": google_publisher_feed("afp.com"),
+    {"name": "AFP", "feed": google_publisher_feed("afp.com", window="6h"),
      "domains": ("afp.com",), "kind": "google"},
     {"name": "Al Jazeera English", "feed": "https://www.aljazeera.com/xml/rss/all.xml",
      "domains": ("aljazeera.com",), "kind": "official",
@@ -200,7 +201,8 @@ def _item(entry, spec, now):
     title = _clean_excerpt(entry.get("title"))
     if spec["kind"] == "google":
         # Remove Google News' appended source label (not part of the headline).
-        title = re.sub(r"\s+[-–]\s+" + re.escape(spec["name"]) + r"$", "", title).strip()
+        label = str((entry.get("source") or {}).get("title") or "").strip() or spec["name"]
+        title = re.sub(r"\s+[-–]\s+(?:" + re.escape(label) + "|" + re.escape(spec["name"]) + r")$", "", title).strip()
         # Google News "description" is a cluster of other headlines, not the
         # Reuters/AP/CNN article text: do not conflate multiple reports.
         description = ""
@@ -210,6 +212,9 @@ def _item(entry, spec, now):
         return None
     published = _published_at(entry, now)
     if not published:
+        return None
+    if (spec["name"] in headline_alerts.PUBLISHERS
+            and now - datetime.fromisoformat(published) > headline_alerts.MAX_AGE):
         return None
     # No fabricated details. For Google News, the only known fact may be
     # its headline; require a substantial headline, or defer publication.
@@ -355,13 +360,20 @@ def fetch_international_news(seen_ids, now=None, state=None):
     # report from explicitly configured direct publisher links.
     awaiting = {str(x.get("id")) for x in state.get("pending_items", [])
                 if isinstance(x, dict) and x.get("international_full_evidence")}
+    waiting = {str(x.get("id")) for x in state.get("pending_items", []) if isinstance(x, dict)}
     eligible = []
+    alerts = []
     discovery_only = 0
     queued_ids = set()
     for item in results:
         if not can_read_full_article(item):
             discovery_only += 1
             health[item["source_name"]]["discovery_only"] += 1
+            if item["source_name"] in headline_alerts.PUBLISHERS and item["id"] not in waiting:
+                waiting.add(item["id"])
+                # Only the headline: the feed's description is the publisher's own text.
+                alerts.append({**item, "content": item["title"], "headline_alert": True})
+                live_signals.emit("received", alerts[-1], agent="international", source=item["source_name"])
             continue
         if item["id"] in awaiting or item["id"] in queued_ids:
             continue
@@ -415,8 +427,8 @@ def fetch_international_news(seen_ids, now=None, state=None):
     for old in recent_failed_keys[:-200]:
         recent_failed.pop(old, None)
     print(f"International feeds: {len(results)} discovered, {len(scheduled)} full pages checked, "
-          f"{len(complete)} substantive articles for original Sorani reporting.")
+          f"{len(complete)} substantive articles for original Sorani reporting, {len(alerts)} headline alerts.")
     state["international_source_health"] = {**(state.get("international_source_health") or {}), **health}
     for name, stats in health.items():
         print("INTL_RESULT", name, stats["discovered"], "discovered", stats["discovery_only"], "discovery-only", stats["checked"], "checked", stats["complete"], "complete")
-    return complete
+    return complete + alerts
