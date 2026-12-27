@@ -217,7 +217,8 @@ def enrich_international_item(item, approved_domains=DEFAULT_APPROVED_DOMAINS):
 
 def has_complete_international_evidence(item):
     """Prevent old short-feed pending items from being mistaken for full news."""
-    return bool(not item.get("international_source") or (
+    # A headline alert says itself that it is only the headline.
+    return bool(not item.get("international_source") or item.get("headline_alert") or (
         item.get("international_full_evidence") and
         len(str(item.get("content") or "").split()) >= MIN_REPORT_WORDS and
         len(str(item.get("content") or "")) >= MIN_REPORT_CHARS

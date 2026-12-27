@@ -117,5 +117,11 @@ class GroundingTests(unittest.TestCase):
         self.assertNotIn("\n", post.call_args.kwargs["data"]["q"])
 
 
+class ArmedGroupNameTests(unittest.TestCase):
+    def test_kataib_hezbollah_in_a_headline(self):
+        self.assertIn("“کەتائیبی حزبوڵڵای عێراق”", correct_terms(
+            'العراق يكلّف قائدين جديدين غداة تهديدات من "كتائب حزب الله"', "دوای هەڕەشەکانی “حزبی کەتایب”"))
+
+
 if __name__ == "__main__":
     unittest.main()

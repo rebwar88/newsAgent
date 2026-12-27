@@ -20,6 +20,7 @@ import government_bridge
 import microsoft_translator
 from sorani_spelling import join_pieces
 from translation_grounding import correct_terms, ground, restore_months
+import headline_alerts
 import health_bridge
 from government_tags import tag as tag_government
 import sorani_quality
@@ -1383,6 +1384,8 @@ def choose_pending(items, state, attempted, now=None):
         available = wanted
     # News of the region goes before major events elsewhere.
     available = [item for item in available if item.get("topics") != ["world"]] or available
+    # A full story of the same news replaces the alert, so it is prepared first.
+    available = [item for item in available if not headline_alerts.is_alert(item)] or available
     if not available:
         return None
     turns = state.get("source_turns", {})
@@ -2015,7 +2018,9 @@ def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
         item = choose_pending(pending, state, attempted)
         if item is None:
             break
-        if not item.get("health_inbox") and not has_complete_international_evidence(item):
+        # Only the separate delivery queues can keep an alert out of Telegram.
+        misplaced_alert = headline_alerts.is_alert(item) and not INDEPENDENT_DISTRIBUTION
+        if misplaced_alert or (not item.get("health_inbox") and not has_complete_international_evidence(item)):
             # Purge previously queued RSS/Google headline-only entries, including
             # old prepared drafts. Do not mark as seen: a later full article may
             # still become available from an authorized publisher source.
@@ -2178,8 +2183,11 @@ def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
             print("TRANSLATION_HELD", item["id"], issue)
             save_publication_state(state)
             continue
+        is_alert = headline_alerts.is_alert(item)
+        headline = rewritten_text["title"] if is_alert else ""
         final_fp = editorial.fingerprint(story_text(rewritten_text), "final")
-        dup = editorial.find_duplicate(final_fp, state, "final")
+        dup = (headline_alerts.find_duplicate(state, headline) if is_alert
+               else editorial.find_duplicate(final_fp, state, "final"))
         if dup:
             print(f"Duplicate of an already published story ({dup.get('title', '')[:60]}); skipping.")
             track_article(item, state, "duplicate", "duplicate of " + dup.get("title", "")[:60])
@@ -2188,6 +2196,8 @@ def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
             save_seen_ids(seen_ids)
             save_publication_state(state)
             continue
+        if is_alert:
+            rewritten_text = headline_alerts.compose(item["source_name"], headline)
         item["prepared_text"] = rewritten_text
         item["prepared_method"] = method or "unknown"
         track_article(item, state, "ready", "دەق ئامادەی ناردنە")
@@ -2195,6 +2205,8 @@ def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
         if INDEPENDENT_DISTRIBUTION:
             route = agent_config.for_item(AGENTS, item)
             destinations = ("pna",) if AGGREGATOR_SYNC_ONLY else route["destinations"]
+            if is_alert:
+                destinations = headline_alerts.DESTINATIONS
             def commit_prepared():
                 # Stage the prepared job, seen ID and fingerprints together.
                 # The batch claim persists all of them before external delivery.
@@ -2204,8 +2216,11 @@ def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
                 recent.append({"id": item["id"], "title": rewritten_text["title"],
                                "source": publication_source(item), "progress": item["progress"]})
                 del recent[:-RECENT_LIMIT]
-                editorial.remember(state, raw_fp, "raw", rewritten_text["title"])
-                editorial.remember(state, final_fp, "final", rewritten_text["title"])
+                if is_alert:
+                    headline_alerts.remember(state, headline)
+                else:
+                    editorial.remember(state, raw_fp, "raw", rewritten_text["title"])
+                    editorial.remember(state, final_fp, "final", rewritten_text["title"])
                 seen_ids.add(item["id"])
                 pending.remove(item)
                 turns = state.setdefault("source_turns", {})
