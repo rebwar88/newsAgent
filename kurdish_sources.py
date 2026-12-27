@@ -28,6 +28,7 @@ SITES = (
     {"name": "Payam TV", "url": "https://peyam.net/Home", "host": "peyam.net",
      "pattern": r"^/Details/\d+/?$", "query": None},
     {"name": "Rudaw", "url": "https://www.rudaw.net/sorani/categories/kurdistan", "host": "rudaw.net",
+     "more": ("https://www.rudaw.net/sorani/categories/iraq", "https://www.rudaw.net/sorani/categories/middleeast"),
      "pattern": r"^/sorani/categories/[^/]+/\d+(?:/[^/]+)?/?$", "query": None, "strict": True},
     {"name": "Kurdistan24", "url": "https://www.kurdistan24.net/ckb", "host": "kurdistan24.net",
      "pattern": r"^/ckb/(?:story|news)/\d+(?:/[^/]+)?/?$", "query": None, "strict": True},
@@ -46,6 +47,26 @@ SITES = (
      "pattern": r"^/kr/[a-z0-9]+(?:-[a-z0-9]+){2,}/?$", "query": None, "strict": True, "language": "kmr"},
     {"name": "ANF", "url": "https://sorani.anf-news.com/", "host": "sorani.anf-news.com",
      "pattern": r"^/[^/]+/[^/]+-\d+/?$", "query": None, "strict": True},
+    {"name": "PUKMEDIA", "url": "https://pukmedia.com/", "host": "pukmedia.com",
+     "pattern": r"^/KS/Details/\d+/?$", "query": None, "strict": True},
+    {"name": "KDP.info", "url": "https://kdp.info/ckb", "host": "kdp.info",
+     "pattern": r"^/ckb/a/\d+/?$", "query": None, "strict": True},
+    {"name": "KirkukNow", "url": "https://kirkuknow.com/ku/news", "host": "kirkuknow.com",
+     "pattern": r"^/ku/news/\d+/?$", "query": None, "strict": True},
+    {"name": "Awene", "url": "https://www.awene.com/", "host": "awene.com",
+     "pattern": r"^/detail$", "query": "article", "strict": True},
+    {"name": "Lvin", "url": "https://lvinpress.com/", "host": "lvinpress.com",
+     "pattern": r"^/(?:news/[a-z]+|gshty|birura)/\d+/?$", "query": None, "strict": True},
+    {"name": "Gali Kurdistan", "url": "https://gksat.tv/", "host": "gksat.tv",
+     "pattern": r"^/KU/Details/\d+/?$", "query": None, "strict": True},
+    {"name": "Hawlati", "url": "https://hawlati.co/KU/news-all", "host": "hawlati.co",
+     "pattern": r"^/KU/Details/\d+/?$", "query": None, "strict": True},
+    {"name": "Peregraf", "url": "https://peregraf.com/ku", "host": "peregraf.com",
+     "pattern": r"^/ku/(?:news|report|investigation)/\d+/?$", "query": None, "strict": True},
+    {"name": "Gulan", "url": "https://www.gulanmedia.com/so", "host": "gulanmedia.com",
+     "pattern": r"^/so/story/\d+(?:/[^/]+)?/?$", "query": None, "strict": True},
+    {"name": "Draw", "url": "https://drawmedia.net/news/kurdistan", "host": "drawmedia.net",
+     "pattern": r"^/news/[a-z]*/\d+-[^/]+/?$", "query": None, "strict": True},
 )
 HEADERS = {"User-Agent": "NewsAgent/1.0 (+public news link discovery; source attribution)"}
 TIMEOUT = (4, 9)
@@ -54,6 +75,9 @@ MAX_NEW_READS_PER_SITE = 3
 MAX_HTML_BYTES = 1_200_000
 MAX_ARTICLE_CHARS = 15_000
 MIN_ARTICLE_CHARS = 120
+# A page that gave no story is left alone for a while. Without this the same
+# few pages use up a site's reads in every round and hide its newer stories.
+RECHECK = {"unreadable": timedelta(minutes=30), "old": timedelta(hours=48), "rejected": timedelta(hours=6)}
 
 
 def _host_matches(url, hostname):
@@ -456,17 +480,29 @@ def _feed_candidates(spec, seen_ids, now):
     return items, links
 
 
-def _fetch_site(spec, seen_ids, agent=None):
+def set_aside(checks, news_id, reason, now=None):
+    """Do not read this page again until RECHECK[reason] has passed."""
+    checks[news_id] = ((now or datetime.now(timezone.utc)) + RECHECK[reason]).isoformat()
+
+
+def prune_checks(checks, now=None):
+    now = (now or datetime.now(timezone.utc)).isoformat()
+    for news_id in [key for key, until in checks.items() if not isinstance(until, str) or until <= now]:
+        del checks[news_id]
+
+
+def _fetch_site(spec, seen_ids, agent=None, checks=None):
     with live_signals.checking(spec["name"], agent) as check:
-        items, readable = _read_site(spec, seen_ids)
+        items, readable = _read_site(spec, seen_ids, checks)
         check.received(items)
         if not readable:
             check.fail("homepage_unavailable")
         return items
 
 
-def _read_site(spec, seen_ids):
+def _read_site(spec, seen_ids, checks=None):
     """Return (new reports, whether the site could be read)."""
+    checks = {} if checks is None else checks
     now = datetime.now(timezone.utc)
     items, candidates = _feed_candidates(spec, seen_ids, now)
     if len(items) >= MAX_NEW_READS_PER_SITE:
@@ -474,35 +510,42 @@ def _read_site(spec, seen_ids):
     homepage = _read_html(spec["url"], spec["host"])
     if homepage is None:
         print("Kurdish source " + spec["name"] + ": homepage unavailable or disallowed.")
-    for anchor in (homepage.select("a[href]") if homepage else []):
-        url = _article_url(anchor.get("href"), spec)
-        if url and url not in candidates:
-            candidates.append(url)
-        if len(candidates) >= MAX_LISTINGS_PER_SITE:
-            break
+    listings = [homepage] + [_read_html(url, spec["host"]) for url in spec.get("more", ())]
+    for listing in listings:
+        room = len(candidates) + MAX_LISTINGS_PER_SITE if listing is not homepage else MAX_LISTINGS_PER_SITE
+        for anchor in (listing.select("a[href]") if listing else []):
+            url = _article_url(anchor.get("href"), spec)
+            if url and url not in candidates:
+                candidates.append(url)
+            if len(candidates) >= room:
+                break
     print(f"Kurdish source {spec['name']}: {len(candidates)} candidate URLs.")
     reads = len(items)
     existing = {item["id"] for item in items}
     for url in candidates:
         news_id = "kurdish:" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
-        if news_id in seen_ids or news_id in existing:
+        if news_id in seen_ids or news_id in existing or news_id in checks:
             continue
         if reads >= MAX_NEW_READS_PER_SITE:
             break
         reads += 1
         page = _read_html(url, spec["host"])
         if page is None:
+            set_aside(checks, news_id, "unreadable", now)
             continue
         published = _published_at(page, spec["host"])
         if published and (now - published > timedelta(hours=48) or published - now > timedelta(hours=1)):
             print(f"Kurdish source {spec['name']}: old/future article skipped.")
+            set_aside(checks, news_id, "old" if now > published else "unreadable", now)
             continue
         if published is None:
             print(f"Kurdish source {spec['name']}: unverified publication date; skipped.")
+            set_aside(checks, news_id, "unreadable", now)
             continue
         article = _article_text(page, strict=spec.get("strict", False), host=spec["host"])
         if not article:
             print(f"Kurdish source {spec['name']}: article extraction failed.")
+            set_aside(checks, news_id, "unreadable", now)
             continue
         title, body = article
         items.append({
@@ -517,10 +560,13 @@ def _read_site(spec, seen_ids):
     return items, homepage is not None or bool(items) or bool(candidates)
 
 
-def fetch_kurdish_news(seen_ids, sites=SITES):
+def fetch_kurdish_news(seen_ids, sites=SITES, checks=None):
+    """New reports of all sites. `checks` lives in the saved state, see set_aside."""
     found = []
+    if checks is not None:
+        prune_checks(checks)
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {pool.submit(_fetch_site, spec, seen_ids): spec for spec in sites}
+        futures = {pool.submit(_fetch_site, spec, seen_ids, checks=checks): spec for spec in sites}
         for future in as_completed(futures):
             try:
                 found.extend(future.result())
