@@ -18,6 +18,9 @@ import requests
 from bs4 import BeautifulSoup
 import live_signals
 
+MAX_AGE = timedelta(hours=48)
+MAX_AGE_ADDED = timedelta(hours=30)  # sites added 2026-12-27 must not start with their archive
+
 SITES = (
     {"name": "KNN", "url": "https://www.knnc.net/", "host": "knnc.net",
      "pattern": r"^/Details\.aspx$", "query": "jimare"},
@@ -48,21 +51,19 @@ SITES = (
     {"name": "ANF", "url": "https://sorani.anf-news.com/", "host": "sorani.anf-news.com",
      "pattern": r"^/[^/]+/[^/]+-\d+/?$", "query": None, "strict": True},
     {"name": "PUKMEDIA", "url": "https://pukmedia.com/", "host": "pukmedia.com",
-     "pattern": r"^/KS/Details/\d+/?$", "query": None, "strict": True},
+     "pattern": r"^/KS/Details/\d+/?$", "query": None, "strict": True, "max_age": MAX_AGE_ADDED},
     {"name": "KDP.info", "url": "https://kdp.info/ckb", "host": "kdp.info",
-     "pattern": r"^/ckb/a/\d+/?$", "query": None, "strict": True},
+     "pattern": r"^/ckb/a/\d+/?$", "query": None, "strict": True, "max_age": MAX_AGE_ADDED},
     {"name": "KirkukNow", "url": "https://kirkuknow.com/ku/news", "host": "kirkuknow.com",
-     "pattern": r"^/ku/news/\d+/?$", "query": None, "strict": True},
+     "pattern": r"^/ku/news/\d+/?$", "query": None, "strict": True, "max_age": MAX_AGE_ADDED},
     {"name": "Awene", "url": "https://www.awene.com/", "host": "awene.com",
-     "pattern": r"^/detail$", "query": "article", "strict": True},
+     "pattern": r"^/detail$", "query": "article", "strict": True, "max_age": MAX_AGE_ADDED},
     {"name": "Gali Kurdistan", "url": "https://gksat.tv/", "host": "gksat.tv",
-     "pattern": r"^/KU/Details/\d+/?$", "query": None, "strict": True},
+     "pattern": r"^/KU/Details/\d+/?$", "query": None, "strict": True, "max_age": MAX_AGE_ADDED},
     {"name": "Hawlati", "url": "https://hawlati.co/KU/news-all", "host": "hawlati.co",
-     "pattern": r"^/KU/Details/\d+/?$", "query": None, "strict": True},
+     "pattern": r"^/KU/Details/\d+/?$", "query": None, "strict": True, "max_age": MAX_AGE_ADDED},
     {"name": "Peregraf", "url": "https://peregraf.com/ku", "host": "peregraf.com",
-     "pattern": r"^/ku/(?:news|report|investigation)/\d+/?$", "query": None, "strict": True},
-    {"name": "Draw", "url": "https://drawmedia.net/news/kurdistan", "host": "drawmedia.net",
-     "pattern": r"^/news/[a-z]*/\d+-[^/]+/?$", "query": None, "strict": True},
+     "pattern": r"^/ku/(?:news|report|investigation)/\d+/?$", "query": None, "strict": True, "max_age": MAX_AGE_ADDED},
 )
 HEADERS = {"User-Agent": "NewsAgent/1.0 (+public news link discovery; source attribution)"}
 TIMEOUT = (4, 9)
@@ -228,8 +229,7 @@ def _article_text(soup, strict=False, host=""):
     dedicated = {"knnc.net": ".deatil-text", "westganews.net": ".detail",
                  "peyam.net": ".dreje_rast", "pukmedia.com": ".detailright",
                  "kirkuknow.com": ".details-news", "awene.com": ".viewdesc",
-                 "gksat.tv": ".detail", "hawlati.co": "#detailContent",
-                 "drawmedia.net": ".wysiwyg", "sorani.anf-news.com": "section#page-article"}
+                 "gksat.tv": ".detail", "hawlati.co": "#detailContent", "sorani.anf-news.com": "section#page-article"}
     if host in dedicated:
         root = soup.select_one(dedicated[host])
         if root:
@@ -327,11 +327,8 @@ def _article_text(soup, strict=False, host=""):
     return None
 
 
-KURDISH_MONTHS = {"کانوونی دووەم": 1, "شوبات": 2, "ئازار": 3, "نیسان": 4, "ئایار": 5,
-                  "حوزەیران": 6, "تەمووز": 7, "ئاب": 8, "ئەیلوول": 9,
-                  "تشرینی یەکەم": 10, "تشرینی دووەم": 11, "کانوونی یەکەم": 12}
 # These sites print the story's own date as the first date on the page.
-FIRST_DATE_HOSTS = ("pukmedia.com", "kirkuknow.com", "awene.com", "gksat.tv", "hawlati.co", "drawmedia.net")
+FIRST_DATE_HOSTS = ("pukmedia.com", "kirkuknow.com", "awene.com", "gksat.tv", "hawlati.co")
 
 
 def _first_date(soup):
@@ -342,13 +339,10 @@ def _first_date(soup):
             continue
         value = " ".join(str(text).split())
         match = re.fullmatch(r"(?:(\d{1,2}):(\d{2}) (AM|PM) - )?(20\d\d)[-/](\d{1,2})[-/](\d{1,2})", value)
-        named = re.fullmatch(r"\D{0,30}?(\d{1,2}) (\D+) (20\d\d)", value)
         try:
             if match:
                 hour = int(match[1]) % 12 + (12 if match[3] == "PM" else 0) if match[1] else 0
                 return datetime(int(match[4]), int(match[5]), int(match[6]), hour, int(match[2] or 0), tzinfo=zone)
-            if named and named[2] in KURDISH_MONTHS:
-                return datetime(int(named[3]), KURDISH_MONTHS[named[2]], int(named[1]), tzinfo=zone)
         except ValueError:
             continue
     return None
@@ -364,7 +358,10 @@ def _published_at(soup, host=""):
         if node:
             value = node.get_text(" ", strip=True)
             value = re.sub(r"[\u200c\u200d\u0640]", "", value)
-            for month, number in KURDISH_MONTHS.items():
+            months = {"کانوونی دووەم": 1, "شوبات": 2, "ئازار": 3, "نیسان": 4, "ئایار": 5,
+                      "حوزەیران": 6, "تەمووز": 7, "ئاب": 8, "ئەیلوول": 9,
+                      "تشرینی یەکەم": 10, "تشرینی دووەم": 11, "کانوونی یەکەم": 12}
+            for month, number in months.items():
                 match = re.search(r"(\d{1,2})\s+" + re.escape(month) + r"\s+(\d{4}),?\s+(\d{1,2}):(\d{2})", value)
                 if match:
                     try:
@@ -559,7 +556,7 @@ def _read_site(spec, seen_ids, checks=None):
             set_aside(checks, news_id, "unreadable", now)
             continue
         published = _published_at(page, spec["host"])
-        if published and (now - published > timedelta(hours=48) or published - now > timedelta(hours=1)):
+        if published and (now - published > spec.get("max_age", MAX_AGE) or published - now > timedelta(hours=1)):
             print(f"Kurdish source {spec['name']}: old/future article skipped.")
             set_aside(checks, news_id, "old" if now > published else "unreadable", now)
             continue
