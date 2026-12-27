@@ -18,6 +18,7 @@ import intake_diagnostics
 import live_signals
 import government_bridge
 import microsoft_translator
+import persian_dates
 from sorani_spelling import join_pieces
 from translation_grounding import correct_terms, ground, restore_months
 import headline_alerts
@@ -763,7 +764,7 @@ def _lost_text(text, translated):
     return len(text) >= 60 and len(translated) < len(text) * 0.3
 
 
-def translate_to_sorani(text):
+def _translate_text(text):
     """Free machine translation to Sorani (no Gemini). Returns None on any failure.
 
     Google is asked first; Microsoft only translates what Google refuses or leaves incomplete.
@@ -816,10 +817,10 @@ def translate_to_sorani(text):
                     # A short label ("Iraq: ...") is what it stops at, so send the rest alone.
                     label = re.match(r"\s*[^:\n]{1,60}:\s*(?=\S.{20})", text, re.DOTALL)
                     if label and len(translated) <= 2 * label.end() + 10:
-                        rest = translate_to_sorani(text[label.end():])
+                        rest = _translate_text(text[label.end():])
                         return f"{translated.strip(' .:،')}: {rest}" if rest else None
                     joined = " ".join(text.split())
-                    return translate_to_sorani(joined) if joined != text else ask_microsoft()
+                    return _translate_text(joined) if joined != text else ask_microsoft()
         except (requests.RequestException, ValueError, IndexError, TypeError) as exc:
             note(type(exc).__name__)
             print(f"Translation attempt {attempt + 1} failed ({type(exc).__name__}).")
@@ -830,6 +831,23 @@ def translate_to_sorani(text):
         return translated
     TRANSLATE_SERVICE_FAILED = True
     return None
+
+
+def translate_to_sorani(text):
+    """Translate to Sorani with every date of a Persian text calculated, not guessed.
+
+    Returns None on any failure.
+    """
+    marked, dates = persian_dates.protect(text)
+    translated = _translate_text(marked)
+    if not dates or translated is None:
+        return translated
+    restored = persian_dates.restore(translated, dates)
+    if restored is not None:
+        return restored
+    TRANSLATE_ERRORS["translation_lost_date"] = TRANSLATE_ERRORS.get("translation_lost_date", 0) + 1
+    return _translate_text(persian_dates.plain(text))
+
 
 def _fallback_headline(translated_body):
     """Create a meaningful headline from translated facts, not a broken first line."""
