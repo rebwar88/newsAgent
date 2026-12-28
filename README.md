@@ -78,14 +78,14 @@
 
 ```json
 {
-  "key": "sports",
-  "name": "هەواڵی وەرزشی",
+  "key": "culture",
+  "name": "هەواڵی کولتووری",
   "enabled": true,
   "priority": 1,
   "destinations": ["telegram", "pna", "wordpress"],
   "relevance": "all",
   "sources": [
-    {"type": "rss", "url": "https://example.com/sport/rss"},
+    {"type": "rss", "url": "https://example.com/culture/rss"},
     {"type": "telegram", "channel": "channel_name"},
     {"type": "website", "url": "https://example.com/", "pattern": "^/news/\\d+$", "name": "Example"}
   ]
@@ -95,6 +95,7 @@
 - `key`: ناسنامەی ئەیجێنت بە پیتی بچووکی ئینگلیزی. هەمان کلیل لە PNA لە `/admin/agents` تۆمار بکە و گرووپەکەی هەڵبژێرە.
 - `destinations`: شوێنەکانی ناردن. `wordpress` داشبۆردەکەیە.
 - `priority`: لە `0` (یەکەم) تا `9` (دواین).
+  لە `3` بەرەو سەرەوە، ئەیجێنتەکە تەنها ئەو کاتەی وەرگێڕان بەکاردێنێت کە لە ئەوانی تر دەمێنێتەوە (وەک `sports`).
 - `relevance`: `all` هەموو هەواڵی سەرچاوەکان وەردەگرێت؛ `regional` تەنها هەواڵی پەیوەندیدار بە کوردستان و ناوچەکە، لەگەڵ ڕووداوە گەورەکانی جیهان (جەنگ، ئاگربەست، کودەتا، بوومەلەرزەی بەهێز، کارەساتی کوژراوی زۆر). مەرجەکان لە `world_events`ی `editorial_policy.json`دان.
 - `sources`: بۆ `rss` دەتوانیت `name` بنووسیت، ئەگەر فیدەکە ناوی سەرچاوەکەی تێدا نەبێت. سەرچاوەکانی `international` تەنها هەواڵی ٦ کاتژمێری دوایی و پەیوەندیدار بە ناوچەکە وەردەگرن.
 - `enabled`: بە `false` ئەیجێنتەکە ڕادەگیرێت.

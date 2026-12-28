@@ -92,3 +92,17 @@ jobs:
           with ThreadPoolExecutor(max_workers=4) as pool:
               list(pool.map(check, channels.items()))
           PY
+      - name: Read-only live sports sources smoke test
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          python - <<'PY'
+          import main
+          from collections import Counter
+          sports = main.AGENTS["sports"]
+          items = main.collect_configured_agent(sports, set())
+          counts = Counter(item["source_name"] for item in items)
+          photos = Counter(item["source_name"] for item in items if item.get("image"))
+          for source in sports["sources"]:
+              print("SPORTS_SOURCE", source["name"], "items", counts[source["name"]], "with_photo", photos[source["name"]])
+          PY
