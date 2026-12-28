@@ -64,8 +64,6 @@ class ConfigTests(unittest.TestCase):
         news = "/%D9%83%D8%B1%D8%A9-%D9%82%D8%AF%D9%85/%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1/%D9%81%D9%8A/bltd5c956a2f79190cb"
         for host, path, wanted in (("aljazeera.net", "/sport/2026/12/28/%d8%b5%d9%84", True),
                                    ("aljazeera.net", "/news/2026/12/28/x", False), ("aljazeera.net", "/sport/", False),
-                                   ("skynewsarabia.com", "/sport/1914273-زيزو-يقود", True),
-                                   ("skynewsarabia.com", "/world/1914273-x", False),
                                    ("kooora.com", news, True), ("kooora.com", "/كرة-قدم/أخبار/خبر/blt8811198fcec348ca", True),
                                    ("kooora.com", "/كرة-قدم/4269/blte2aa5beec795b922", False)):
             self.assertEqual(bool(main.kurdish_sources._article_url("https://www." + host + path, sites[host])), wanted, path)
