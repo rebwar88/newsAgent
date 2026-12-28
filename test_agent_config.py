@@ -299,6 +299,11 @@ class PipelineTests(unittest.TestCase):
                 {"type": "rss", "url": "https://example.org/feed"}]})
             self.assertEqual([r["id"] for r in main.collect_configured_agent(agent, set())], ["1"])
 
+    def test_story_with_only_a_day_is_kept_that_day(self):
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        self.assertFalse(main.too_old({"source_published_at": today.isoformat()}, main.LAST_MAX_AGE))
+        self.assertTrue(main.too_old({"source_published_at": (today - timedelta(days=2)).isoformat()}, main.LAST_MAX_AGE))
+
     def test_live_blog_is_not_a_report(self):
         xml = ("<rss version='2.0'><channel><item><title>live</title><link>https://example.org/live-blog/1</link></item>"
                "<item><title>report</title><link>https://example.org/news/1</link></item></channel></rss>")

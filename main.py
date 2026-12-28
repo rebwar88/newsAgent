@@ -425,8 +425,12 @@ LAST_MAX_AGE = timedelta(hours=12)  # their older stories are not worth the tran
 
 
 def too_old(item, limit):
-    published = item.get("source_published_at")
-    return bool(published) and datetime.now(timezone.utc) - datetime.fromisoformat(published) > limit
+    if not item.get("source_published_at"):
+        return False
+    published = datetime.fromisoformat(item["source_published_at"])
+    if (published.hour, published.minute, published.second) == (0, 0, 0):
+        published += timedelta(days=1)  # only the day is known: count from its end
+    return datetime.now(timezone.utc) - published > limit
 
 
 def waits_last(item):
