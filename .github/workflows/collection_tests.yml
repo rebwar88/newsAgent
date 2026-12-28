@@ -106,33 +106,3 @@ jobs:
           for source in sports["sources"]:
               print("SPORTS_SOURCE", source["name"], "items", counts[source["name"]], "with_photo", photos[source["name"]])
           PY
-      - name: Temporary sports source probe
-        continue-on-error: true
-        timeout-minutes: 3
-        run: |
-          python - <<'PY'
-          import re, requests, feedparser
-          from collections import Counter
-          from urllib.parse import urljoin, urlparse
-          import kurdish_sources as ks
-          ua = ks.HEADERS
-          for u in ["https://www.espn.com/espn/rss/soccer/news", "https://www.espn.com/espn/rss/news",
-                    "https://www.filgoal.com/section/9/rss/%D8%A7%D9%84%D9%88%D8%B7%D9%86-%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A",
-                    "https://www.filgoal.com/section/3/rss/%D8%A3%D9%88%D8%B1%D9%88%D8%A8%D8%A7",
-                    "https://www.motorsport.com/rss/f1/news/", "https://www.skysports.com/rss/12040",
-                    "https://www.cbssports.com/rss/headlines/soccer/"]:
-              p = urlparse(u)
-              ok = ks._robots_allowed(p.hostname, p.path)
-              try:
-                  r = requests.get(u, headers=ua, timeout=(5, 12)); f = feedparser.parse(r.content)
-                  print("PROBE_RSS", u, "robots", ok, r.status_code, r.headers.get("content-type"), len(r.content), "entries", len(f.entries),
-                        [(e.get("published"), bool(e.get("published_parsed")), e.get("link", "")[:90]) for e in f.entries[:2]])
-              except Exception as e: print("PROBE_RSS", u, "robots", ok, type(e).__name__)
-          for u in ["https://www.filgoal.com/", "https://www.yallakora.com/", "https://www.beinsports.com/ar-mena/", "https://www.skynewsarabia.com/sport",
-                    "https://www.btolat.com/", "https://www.winwin.com/", "https://www.fiba.basketball/en/news", "https://www.uefa.com/news-media/news/"]:
-              h = urlparse(u).hostname.removeprefix("www.")
-              s = ks._read_html(u, h)
-              links = [urlparse(urljoin(u, a["href"])).path for a in s.select("a[href]")] if s else []
-              deep = [x for x in dict.fromkeys(links) if re.search(r"\d{4}", x)]
-              print("PROBE_HTML", u, bool(s), len(links), len(deep), deep[:4])
-          PY
