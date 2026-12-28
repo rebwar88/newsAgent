@@ -421,6 +421,14 @@ def fetch_rss_news(seen_ids, feeds=None, names=None):
 LAST_PRIORITY = 3  # agents.json priority from which an agent only uses what the others leave over
 
 
+LAST_MAX_AGE = timedelta(hours=12)  # their older stories are not worth the translation time
+
+
+def too_old(item, limit):
+    published = item.get("source_published_at")
+    return bool(published) and datetime.now(timezone.utc) - datetime.fromisoformat(published) > limit
+
+
 def waits_last(item):
     """High-volume desks such as sports never delay the other desks' stories."""
     return agent_config.for_item(AGENTS, item)["priority"] >= LAST_PRIORITY
@@ -435,6 +443,8 @@ def collect_configured_agent(agent, seen_ids, checks=None):
         rows = [row for page in pool.map(lambda read: read(), readers) for row in page]
     if agent_config.websites(agent):
         rows.extend(fetch_kurdish_news(seen_ids, agent_config.websites(agent), checks=checks))
+    if agent["priority"] >= LAST_PRIORITY:
+        rows = [row for row in rows if not too_old(row, LAST_MAX_AGE)]
     return rows
 
 
@@ -1389,7 +1399,13 @@ def choose_pending(items, state, attempted, now=None):
                   and isinstance(item["telegram_delivery"].get("sent"), int) and item["telegram_delivery"].get("sent") > 0]
     if unfinished:
         return unfinished[0]
-    available = [item for item in available if not waits_last(item)] or available
+    others = [item for item in available if not waits_last(item)]
+    if others:
+        available = others
+    else:
+        # What such a desk wants most (for sports: stars and European leagues) goes first.
+        available = [item for item in available if agent_config.leads(
+            agent_config.for_item(AGENTS, item), item.get("title") or str(item.get("content"))[:200])] or available
     # A story the translation service failed on waits behind the others, so it
     # cannot use up the few failures allowed per round and block every story.
     untried = [item for item in available if not item.get("translation_failures")]
@@ -1791,10 +1807,15 @@ def run_agent():
         international_pool.shutdown(wait=False)
     # Specialist agents first: when two agents share a source, the story keeps
     # the specialist identity because the queue retains the first copy of an ID.
-    for agent in agent_config.custom_agents(AGENTS):
+    def collect_custom(agent):
         live_signals.set_agent(agent["key"])
         add_collected("agent_" + agent["key"], agent["key"], collect_configured_agent(
             agent, seen_ids, checks=state.setdefault("kurdish_page_checks", {})))
+
+    custom = agent_config.custom_agents(AGENTS)
+    for agent in custom:
+        if agent["priority"] < LAST_PRIORITY:
+            collect_custom(agent)
     if AGENTS["international"]["enabled"] and AGENTS["international"]["sources"]:
         live_signals.set_agent("international")
         add_collected("international_channels", "international",
@@ -1853,6 +1874,10 @@ def run_agent():
         state.update({key: international_state[key] for key in INTERNATIONAL_STATE_KEYS
                       if key in international_state})
         add_collected("international", "international", rows)
+    # Large desks are read after the quick stories have been delivered.
+    for agent in custom:
+        if agent["priority"] >= LAST_PRIORITY:
+            collect_custom(agent)
     media_last = state.get("last_apify_at")
     if AGENTS["facebook"]["enabled"]:
         live_signals.set_agent("facebook")

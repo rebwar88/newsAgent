@@ -5,6 +5,7 @@ the established agents keep running, and AGENT_CONFIG_ERROR marks the run failed
 """
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -73,6 +74,7 @@ def parse_agent(raw):
     relevance = raw.get("relevance", "regional")
     priority = raw.get("priority", DEFAULT_PRIORITY)
     sources = raw.get("sources", [])
+    first = raw.get("first", [])
     if not isinstance(enabled, bool):
         raise ConfigError("enabled must be true or false")
     if (not isinstance(destinations, list) or not destinations
@@ -84,9 +86,11 @@ def parse_agent(raw):
         raise ConfigError("priority must be 0-9")
     if not isinstance(sources, list):
         raise ConfigError("sources must be a list")
+    if not isinstance(first, list) or not all(isinstance(w, str) and w.strip() for w in first):
+        raise ConfigError("first must be a list of words")
     return {"key": key, "name": str(raw.get("name") or key), "enabled": enabled,
             "destinations": tuple(destinations), "relevance": relevance,
-            "priority": priority, "sources": [_source(s) for s in sources]}
+            "priority": priority, "first": tuple(first), "sources": [_source(s) for s in sources]}
 
 
 def load(path=CONFIG_FILE):
@@ -114,6 +118,16 @@ def load(path=CONFIG_FILE):
 def for_item(agents, item):
     """Routing for an article; an agent absent from the file uses safe defaults."""
     return agents.get(item.get("agent_key")) or parse_agent({"key": "news_collection"})
+
+
+@lru_cache(maxsize=32)
+def _word_pattern(words):
+    return re.compile(r"(?<![A-Za-z])(?:" + "|".join(map(re.escape, words)) + r")(?![A-Za-z])", re.I)
+
+
+def leads(agent, title):
+    """Whether a headline names one of the words this agent wants prepared first."""
+    return bool(agent["first"] and _word_pattern(agent["first"]).search(str(title or "")))
 
 
 def custom_agents(agents):

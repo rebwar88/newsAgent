@@ -57,7 +57,7 @@ class ConfigTests(unittest.TestCase):
         sports = agent_config.load()[0]["sports"]
         self.assertIn(sports, agent_config.custom_agents(agent_config.load()[0]))
         self.assertEqual((sports["destinations"], sports["relevance"], sports["priority"]), (("pna",), "all", 3))
-        self.assertGreaterEqual(len(sports["sources"]), 6)
+        self.assertGreaterEqual(len(sports["sources"]), 40)
 
     def test_sports_article_links(self):
         sites = {s["host"]: s for s in agent_config.websites(agent_config.load()[0]["sports"])}
@@ -279,6 +279,25 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(main.choose_pending(rows, {}, set())["id"], "n")
         self.assertEqual(main.choose_pending(rows, {}, {"n"})["id"], "s")
         self.assertEqual([r["id"] for r in sorted(rows, key=main.waits_last)], ["n", "s"])
+
+    def test_stars_and_european_leagues_lead_the_sports_desk(self):
+        sports = agent_config.load()[0]["sports"]
+        for title in ("Mbappe scores twice", "Liverpool & Chelsea eye Carreras", "رونالدو: الهدف 1000 أهم",
+                      "ڕیاڵ مەدرید یارییەکەی بردەوە", "وبرشلونة يفوز"):
+            self.assertTrue(agent_config.leads(sports, title), title)
+        for title in ("NBA trade news", "الأهلي يفوز في الدوري المصري", "Osaka returns"):
+            self.assertFalse(agent_config.leads(sports, title), title)
+        rows = [self.item(id="a", agent_key="sports", title="Cycling news", topics=["sports"], source_name="A"),
+                self.item(id="b", agent_key="sports", title="Haaland injured", topics=["sports"], source_name="B")]
+        self.assertEqual(main.choose_pending(rows, {}, set())["id"], "b")
+
+    def test_large_desk_takes_only_recent_stories(self):
+        now = datetime.now(timezone.utc)
+        rows = [self.item(id=str(h), source_published_at=(now - timedelta(hours=h)).isoformat()) for h in (1, 20)]
+        with patch.object(main, "fetch_rss_news", return_value=rows), patch.object(main, "fetch_kurdish_news", return_value=[]):
+            agent = agent_config.parse_agent({"key": "x", "priority": 3, "sources": [
+                {"type": "rss", "url": "https://example.org/feed"}]})
+            self.assertEqual([r["id"] for r in main.collect_configured_agent(agent, set())], ["1"])
 
     def test_live_blog_is_not_a_report(self):
         xml = ("<rss version='2.0'><channel><item><title>live</title><link>https://example.org/live-blog/1</link></item>"
