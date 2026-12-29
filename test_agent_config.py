@@ -328,11 +328,12 @@ class PipelineTests(unittest.TestCase):
     def test_large_desks_have_a_time_limit_each(self):
         clock = [1000.0]
         def translate(text):
-            clock[0] += 9
-            return "وەرگێڕانی کوردیی ئەم هەواڵە کە بە تەواوی ئامادە کراوە"
+            clock[0] += 1
+            word = "".join("ئبتجدرزسشعغ"[int(d)] for d in str(int(clock[0])))
+            return f"وەرگێڕانی کوردیی هەواڵی {word} کە {word * 2} بە تەواوی {word * 3} ئامادە کراوە"
         rows = [self.item(id=key + str(i), agent_key=key, title=f"Story {key} number {i} about something new",
                           content=f"Report {i} of {key}. " * 20, topics=["x"], source_name=f"{key}{i}")
-                for key in ("iraq", "sports") for i in range(12)]
+                for key in ("iraq", "sports") for i in range(40)]
         run, state, seen = main.PreparationRun(1000.0), {}, set()
         with patch.object(main.time, "monotonic", side_effect=lambda: clock[0]), \
                 patch.object(main.full_stories, "complete", return_value=set()), \
@@ -340,9 +341,11 @@ class PipelineTests(unittest.TestCase):
                 patch.object(main, "PRIVATE_STORE", Mock(state=state, seen=seen)), \
                 patch.object(main, "INDEPENDENT_DISTRIBUTION", True):
             main.prepare_pending(state, seen, rows, run)
-        self.assertEqual(set(run.last_seconds), {"iraq", "sports"})  # one desk cannot use the other's time
-        self.assertLess(clock[0] - 1000, 150)
-        self.assertGreater(len(rows), 5)
+        # Each desk stops soon after its limit, and one cannot use the other's time.
+        self.assertEqual(set(run.last_seconds), {"iraq", "sports"})
+        for seconds in run.last_seconds.values():
+            self.assertTrue(main.LAST_SECONDS <= seconds < main.LAST_SECONDS + 2 * main.TRANSLATE_AHEAD + 2, seconds)
+        self.assertTrue(rows)
 
     def test_live_page_shows_the_configured_source_name(self):
         with patch.object(main.live_signals, "checking") as checking, \
