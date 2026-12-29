@@ -1407,6 +1407,9 @@ def choose_pending(items, state, attempted, now=None):
     if others:
         available = others
     else:
+        order = lambda item: agent_config.for_item(AGENTS, item)["priority"]
+        nearest = min(map(order, available))
+        available = [item for item in available if order(item) == nearest]
         # What such a desk wants most (for sports: stars and European leagues) goes first.
         available = [item for item in available if agent_config.leads(
             agent_config.for_item(AGENTS, item), item.get("title") or str(item.get("content"))[:200])] or available
