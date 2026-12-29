@@ -369,7 +369,7 @@ def fetch_rss_news(seen_ids, feeds=None, names=None):
     news_items = []
     for feed_url in RSS_FEEDS if feeds is None else feeds:
         try:
-            with live_signals.checking(urlparse(feed_url).hostname or feed_url) as check:
+            with live_signals.checking((names or {}).get(feed_url) or urlparse(feed_url).hostname or feed_url) as check:
                 found_before = len(news_items)
                 response = requests.get(feed_url, timeout=(4, 10),
                                         headers={"User-Agent": "NewsAgent/1.0 (+public news link discovery; source attribution)"})
@@ -421,6 +421,7 @@ def fetch_rss_news(seen_ids, feeds=None, names=None):
 LAST_PRIORITY = 3  # agents.json priority from which an agent only uses what the others leave over
 
 
+LAST_SECONDS = 20  # preparation time of each such agent in one round; the rest waits for the next
 LAST_MAX_AGE = timedelta(hours=12)  # their older stories are not worth the translation time
 
 
@@ -2023,6 +2024,7 @@ class PreparationRun:
         self.untranslated = set()
         self.translations = {}
         self.translated_ahead = set()
+        self.last_seconds = {}  # time used by each agent that waits for the others
 
     def translate(self, text):
         return self.translations.get(text) or translate_to_sorani(text)
@@ -2084,10 +2086,21 @@ def prepare_pending(state, seen_ids, pending, run, prepare_budget=240):
     # Stories still waiting for their page are left for the next round.
     attempted |= full_stories.complete(sorted(pending, key=waits_last), skip=attempted)
     prepare_limit = 60 if INDEPENDENT_DISTRIBUTION else MAX_POSTS_PER_RUN
+    timed = None
     while run.processed < prepare_limit and time.monotonic() - started < prepare_budget:
+        if timed:
+            run.last_seconds[timed[0]] = run.last_seconds.get(timed[0], 0) + time.monotonic() - timed[1]
+            timed = None
         item = choose_pending(pending, state, attempted)
         if item is None:
             break
+        if waits_last(item):
+            # A long queue here would lengthen the round and delay the next urgent story.
+            desk = item.get("agent_key")
+            if run.last_seconds.get(desk, 0) >= LAST_SECONDS:
+                attempted |= {row["id"] for row in pending if row.get("agent_key") == desk}
+                continue
+            timed = (desk, time.monotonic())
         # Only the separate delivery queues can keep an alert out of Telegram.
         misplaced_alert = headline_alerts.is_alert(item) and not INDEPENDENT_DISTRIBUTION
         if misplaced_alert or (not item.get("health_inbox") and not has_complete_international_evidence(item)):

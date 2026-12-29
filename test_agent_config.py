@@ -325,6 +325,31 @@ class PipelineTests(unittest.TestCase):
                                    ("nasiriyah.org", "/ar/post/88951/خبر", True)):
             self.assertEqual(bool(main.kurdish_sources._article_url("https://" + host + path, sites[host])), wanted, path)
 
+    def test_large_desks_have_a_time_limit_each(self):
+        clock = [1000.0]
+        def translate(text):
+            clock[0] += 9
+            return "وەرگێڕانی کوردیی ئەم هەواڵە کە بە تەواوی ئامادە کراوە"
+        rows = [self.item(id=key + str(i), agent_key=key, title=f"Story {key} number {i} about something new",
+                          content=f"Report {i} of {key}. " * 20, topics=["x"], source_name=f"{key}{i}")
+                for key in ("iraq", "sports") for i in range(12)]
+        run, state, seen = main.PreparationRun(1000.0), {}, set()
+        with patch.object(main.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(main.full_stories, "complete", return_value=set()), \
+                patch.object(main, "TRANSLATORS", 1), patch.object(main, "translate_to_sorani", side_effect=translate), \
+                patch.object(main, "PRIVATE_STORE", Mock(state=state, seen=seen)), \
+                patch.object(main, "INDEPENDENT_DISTRIBUTION", True):
+            main.prepare_pending(state, seen, rows, run)
+        self.assertEqual(set(run.last_seconds), {"iraq", "sports"})  # one desk cannot use the other's time
+        self.assertLess(clock[0] - 1000, 150)
+        self.assertGreater(len(rows), 5)
+
+    def test_live_page_shows_the_configured_source_name(self):
+        with patch.object(main.live_signals, "checking") as checking, \
+                patch.object(main.requests, "get", side_effect=OSError):
+            main.fetch_rss_news(set(), ["https://almadapaper.net/feed/"], {"https://almadapaper.net/feed/": "المدى"})
+        checking.assert_called_once_with("المدى")
+
     def test_live_blog_is_not_a_report(self):
         xml = ("<rss version='2.0'><channel><item><title>live</title><link>https://example.org/live-blog/1</link></item>"
                "<item><title>report</title><link>https://example.org/news/1</link></item></channel></rss>")
