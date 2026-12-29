@@ -53,6 +53,21 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual({s["host"] for s in agent_config.websites(economy)},
                          {"rudaw.net", "cbi.iq", "mop.gov.iq", "isc.gov.iq", "krso.gov.krd"})
 
+    def test_shipped_sports_agent_sends_all_sports_news_to_pna_only(self):
+        sports = agent_config.load()[0]["sports"]
+        self.assertIn(sports, agent_config.custom_agents(agent_config.load()[0]))
+        self.assertEqual((sports["destinations"], sports["relevance"], sports["priority"]), (("pna",), "all", 3))
+        self.assertGreaterEqual(len(sports["sources"]), 40)
+
+    def test_sports_article_links(self):
+        sites = {s["host"]: s for s in agent_config.websites(agent_config.load()[0]["sports"])}
+        news = "/%D9%83%D8%B1%D8%A9-%D9%82%D8%AF%D9%85/%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1/%D9%81%D9%8A/bltd5c956a2f79190cb"
+        for host, path, wanted in (("aljazeera.net", "/sport/2026/12/28/%d8%b5%d9%84", True),
+                                   ("aljazeera.net", "/news/2026/12/28/x", False), ("aljazeera.net", "/sport/", False),
+                                   ("kooora.com", news, True), ("kooora.com", "/كرة-قدم/أخبار/خبر/blt8811198fcec348ca", True),
+                                   ("kooora.com", "/كرة-قدم/4269/blte2aa5beec795b922", False)):
+            self.assertEqual(bool(main.kurdish_sources._article_url("https://www." + host + path, sites[host])), wanted, path)
+
     def test_economy_article_links(self):
         sites = {s["host"]: s for s in agent_config.websites(agent_config.load()[0]["economy"])}
         for host, path, wanted in (("rudaw.net", "/sorani/categories/economic/1879665/some-title", True),
@@ -249,6 +264,51 @@ class PipelineTests(unittest.TestCase):
         rows = [self.item(id="bad", translation_failures=2), self.item(id="good")]
         self.assertEqual(main.choose_pending(rows, {}, set())["id"], "good")
         self.assertEqual(main.choose_pending(rows, {}, {"good"})["id"], "bad")
+
+    def test_sports_story_goes_only_to_pna(self):
+        agents = {k: v for k, v in agent_config.load()[0].items() if k != "economy"}
+        with patch.object(main.health_bridge, "receive", return_value=[]):
+            job = self.run_agent([self.item(agent_key="sports")], agents)["one"]
+        self.assertEqual({d: t["status"] for d, t in job["targets"].items()},
+                         {"pna": "queued", "telegram": "disabled", "wordpress": "disabled"})
+        self.assertEqual(job["article"]["agent_key"], "sports")
+
+    def test_sports_wait_behind_other_desks(self):
+        rows = [self.item(id="s", agent_key="sports", title="عاجل: هدف", topics=["sports"]),
+                self.item(id="n", agent_key="telegram", topics=["kurdistan"])]
+        self.assertEqual(main.choose_pending(rows, {}, set())["id"], "n")
+        self.assertEqual(main.choose_pending(rows, {}, {"n"})["id"], "s")
+        self.assertEqual([r["id"] for r in sorted(rows, key=main.waits_last)], ["n", "s"])
+
+    def test_stars_and_european_leagues_lead_the_sports_desk(self):
+        sports = agent_config.load()[0]["sports"]
+        for title in ("Mbappe scores twice", "Liverpool & Chelsea eye Carreras", "رونالدو: الهدف 1000 أهم",
+                      "ڕیاڵ مەدرید یارییەکەی بردەوە", "وبرشلونة يفوز"):
+            self.assertTrue(agent_config.leads(sports, title), title)
+        for title in ("NBA trade news", "الأهلي يفوز في الدوري المصري", "Osaka returns"):
+            self.assertFalse(agent_config.leads(sports, title), title)
+        rows = [self.item(id="a", agent_key="sports", title="Cycling news", topics=["sports"], source_name="A"),
+                self.item(id="b", agent_key="sports", title="Haaland injured", topics=["sports"], source_name="B")]
+        self.assertEqual(main.choose_pending(rows, {}, set())["id"], "b")
+
+    def test_large_desk_takes_only_recent_stories(self):
+        now = datetime.now(timezone.utc)
+        rows = [self.item(id=str(h), source_published_at=(now - timedelta(hours=h)).isoformat()) for h in (1, 20)]
+        with patch.object(main, "fetch_rss_news", return_value=rows), patch.object(main, "fetch_kurdish_news", return_value=[]):
+            agent = agent_config.parse_agent({"key": "x", "priority": 3, "sources": [
+                {"type": "rss", "url": "https://example.org/feed"}]})
+            self.assertEqual([r["id"] for r in main.collect_configured_agent(agent, set())], ["1"])
+
+    def test_story_with_only_a_day_is_kept_that_day(self):
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        self.assertFalse(main.too_old({"source_published_at": today.isoformat()}, main.LAST_MAX_AGE))
+        self.assertTrue(main.too_old({"source_published_at": (today - timedelta(days=2)).isoformat()}, main.LAST_MAX_AGE))
+
+    def test_live_blog_is_not_a_report(self):
+        xml = ("<rss version='2.0'><channel><item><title>live</title><link>https://example.org/live-blog/1</link></item>"
+               "<item><title>report</title><link>https://example.org/news/1</link></item></channel></rss>")
+        with patch.object(main.requests, "get", return_value=Mock(content=xml.encode())):
+            self.assertEqual([r["title"] for r in main.fetch_rss_news(set(), ["https://example.org/feed"])], ["report"])
 
     def test_health_goes_only_to_pna(self):
         job = self.run_agent([self.item(health_inbox=True, agent_key="health", source_type="health")],
