@@ -56,7 +56,7 @@ class ConfigTests(unittest.TestCase):
     def test_shipped_sports_agent_sends_all_sports_news_to_pna_only(self):
         sports = agent_config.load()[0]["sports"]
         self.assertIn(sports, agent_config.custom_agents(agent_config.load()[0]))
-        self.assertEqual((sports["destinations"], sports["relevance"], sports["priority"]), (("pna",), "all", 3))
+        self.assertEqual((sports["destinations"], sports["relevance"], sports["priority"]), (("pna",), "all", 4))
         self.assertGreaterEqual(len(sports["sources"]), 40)
 
     def test_sports_article_links(self):
@@ -303,6 +303,55 @@ class PipelineTests(unittest.TestCase):
         today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         self.assertFalse(main.too_old({"source_published_at": today.isoformat()}, main.LAST_MAX_AGE))
         self.assertTrue(main.too_old({"source_published_at": (today - timedelta(days=2)).isoformat()}, main.LAST_MAX_AGE))
+
+    def test_iraqi_media_go_to_pna_before_sports(self):
+        iraq = agent_config.load()[0]["iraq"]
+        self.assertEqual((iraq["destinations"], iraq["relevance"], iraq["priority"]), (("pna",), "regional", 3))
+        self.assertGreaterEqual(len(iraq["sources"]), 20)
+        rows = [self.item(id="s", agent_key="sports", title="Messi scores", topics=["sports"]),
+                self.item(id="i", agent_key="iraq", title="بغداد", topics=["iraq"]),
+                self.item(id="n", agent_key="telegram", topics=["kurdistan"])]
+        done, order = set(), []
+        for _ in rows:
+            done.add(main.choose_pending(rows, {}, done)["id"])
+            order.append((done - set(order)).pop())
+        self.assertEqual(order, ["n", "i", "s"])
+
+    def test_iraqi_article_links(self):
+        sites = {s["host"]: s for s in agent_config.websites(agent_config.load()[0]["iraq"])}
+        for host, path, wanted in (("shafaq.com", "/ar/أمـن/اعتقال-ر-يس-مجلس-محافظة-بغداد", True),
+                                   ("shafaq.com", "/ar/اقتصـاد/سعر-صرف-الدولار-في-بغداد-اليوم", False),
+                                   ("newsabah.com", "/newspaper/319181", True), ("mustaqila.com", "/about/", False),
+                                   ("nasiriyah.org", "/ar/post/88951/خبر", True)):
+            self.assertEqual(bool(main.kurdish_sources._article_url("https://" + host + path, sites[host])), wanted, path)
+
+    def test_large_desks_have_a_time_limit_each(self):
+        clock = [1000.0]
+        def translate(text):
+            clock[0] += 1
+            word = "".join("ئبتجدرزسشعغ"[int(d)] for d in str(int(clock[0])))
+            return f"وەرگێڕانی کوردیی هەواڵی {word} کە {word * 2} بە تەواوی {word * 3} ئامادە کراوە"
+        rows = [self.item(id=key + str(i), agent_key=key, title=f"Story {key} number {i} about something new",
+                          content=f"Report {i} of {key}. " * 20, topics=["x"], source_name=f"{key}{i}")
+                for key in ("iraq", "sports") for i in range(40)]
+        run, state, seen = main.PreparationRun(1000.0), {}, set()
+        with patch.object(main.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(main.full_stories, "complete", return_value=set()), \
+                patch.object(main, "TRANSLATORS", 1), patch.object(main, "translate_to_sorani", side_effect=translate), \
+                patch.object(main, "PRIVATE_STORE", Mock(state=state, seen=seen)), \
+                patch.object(main, "INDEPENDENT_DISTRIBUTION", True):
+            main.prepare_pending(state, seen, rows, run)
+        # Each desk stops soon after its limit, and one cannot use the other's time.
+        self.assertEqual(set(run.last_seconds), {"iraq", "sports"})
+        for seconds in run.last_seconds.values():
+            self.assertTrue(main.LAST_SECONDS <= seconds < main.LAST_SECONDS + 2 * main.TRANSLATE_AHEAD + 2, seconds)
+        self.assertTrue(rows)
+
+    def test_live_page_shows_the_configured_source_name(self):
+        with patch.object(main.live_signals, "checking") as checking, \
+                patch.object(main.requests, "get", side_effect=OSError):
+            main.fetch_rss_news(set(), ["https://almadapaper.net/feed/"], {"https://almadapaper.net/feed/": "المدى"})
+        checking.assert_called_once_with("المدى")
 
     def test_live_blog_is_not_a_report(self):
         xml = ("<rss version='2.0'><channel><item><title>live</title><link>https://example.org/live-blog/1</link></item>"
