@@ -64,6 +64,8 @@ def enrich_pending(store, fetch, deadline, limit):
             break
         if not row.get("enriched"):
             items[ident] = annotate(dict(enrich(row, fetch), enriched=True))
+            if items[ident].get("not_news"):
+                items[ident]["review_status"] = "rejected"
             limit -= 1
 
 

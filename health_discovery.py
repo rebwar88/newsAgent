@@ -48,6 +48,11 @@ def is_site_page(link):
             and not any(NEWS_SECTION.fullmatch(part) for part in segments))
 
 
+def in_news_section(link):
+    segments = [part for part in urlparse(link).path.lower().split("/") if part]
+    return any(NEWS_SECTION.fullmatch(part) for part in segments[:-1])
+
+
 def clean(value):
     text = BeautifulSoup(html.unescape(str(value or "")), "html.parser").get_text(" ")
     return " ".join(text.split())
@@ -239,7 +244,9 @@ def rss(source, fetch):
 
 
 def sitemap(source, fetch):
-    """Only dated, recent entries: an undated sitemap cannot prove something is news."""
+    """Only dated, recent entries. A plain sitemap tells when a page was last
+    changed, not when it was published, so such rows are marked for a check of
+    the page itself (health_fulltext.is_recent_story)."""
     host = urlparse(source["url"]).hostname
     urls = list(source.get("sitemap_urls") or [])
     if not urls:
@@ -251,22 +258,23 @@ def sitemap(source, fetch):
         url, depth = queue.pop(0)
         body, _ = fetch.get(url)
         root = xml_root(body)
-        nodes = [(n.findtext("{*}loc", "").strip(), n.findtext("{*}lastmod") or
-                  n.findtext(".//{*}publication_date"), n.findtext(".//{*}title")) for n in root]
+        nodes = [(n.findtext("{*}loc", "").strip(), n.findtext(".//{*}publication_date") or
+                  n.findtext("{*}lastmod"), n.findtext(".//{*}title"),
+                  bool(n.findtext(".//{*}publication_date"))) for n in root]
         if root.tag.endswith("sitemapindex"):
             if depth == 0:
                 nodes.sort(key=lambda n: n[1] or "", reverse=True)
                 queue.extend((n[0], 1) for n in nodes[:2] if n[0])
             continue
         nodes.sort(key=lambda n: n[1] or "", reverse=True)
-        for loc, modified, title in nodes:
+        for loc, modified, title, dated in nodes:
             parsed = urlparse(loc)
             if not modified or not fresh(modified) or parsed.hostname != host or not parsed.path.startswith(prefix):
                 continue
             slug = parsed.path.rstrip("/").rsplit("/", 1)[-1].replace("-", " ")
             if not title and len(slug.split()) < 2:
                 continue  # a section such as /fr/environnement, not a story
-            row = item(source, "sitemap", title or slug, loc, "", modified)
+            row = item(source, "sitemap", title or slug, loc, "", modified, date_proven=dated)
             if row:
                 rows.append(row)
             if len(rows) >= LIMIT:

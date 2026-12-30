@@ -4,7 +4,7 @@ import re
 
 from bs4 import BeautifulSoup
 
-from health_discovery import EPMC, decode_json, xml_root
+from health_discovery import EPMC, decode_json, fresh, in_news_section, parse_date, xml_root
 from health_net import FetchError
 from international_article_text import full_story_text
 
@@ -34,6 +34,26 @@ def pmc_full_text(row, fetch):
     return (text, open_license) if len(text.split()) >= 300 else None
 
 
+def published_date(page):
+    """When the page says it was first published, or None."""
+    soup = BeautifulSoup(page, "html.parser")
+    values = [node.get("content") for node in soup.select(
+        'meta[property="article:published_time"], meta[name="article:published_time"], '
+        'meta[itemprop="datePublished"], meta[name="citation_publication_date"], '
+        'meta[name="dc.date.issued" i], meta[name="dcterms.issued" i], meta[name="parsely-pub-date"]')]
+    for script in soup.select('script[type="application/ld+json"]'):
+        values += re.findall(r'"datePublished"\s*:\s*"([^"]+)"', script.string or "")
+    values += [node.get("datetime") or node.get("content") for node in soup.select('[itemprop="datePublished"]')]
+    return next((value for value in values if parse_date(value)), None)
+
+
+def is_recent_story(page, link):
+    """Changing a standing page re-dates it in the sitemap; only its own
+    publication date, or failing that a news address, makes it news."""
+    published = published_date(page)
+    return fresh(published) if published else in_news_section(link)
+
+
 def enrich(row, fetch):
     row = dict(row, rights="unverified")
     if row.get("license") and OPEN_LICENSE.search(row["license"]):
@@ -50,6 +70,10 @@ def enrich(row, fetch):
                 and not any(host == d or host.endswith("." + d) for d in DISCOVERY_ONLY)):
             body, _ = fetch.get(row["link"])
             page = body.decode("utf-8", "replace")
+            if row.get("date_proven") is False:
+                if not is_recent_story(page, row["link"]):
+                    return dict(row, content="", content_level="headline", not_news=True)
+                row["source_published_at"] = published_date(page) or row["source_published_at"]
             if not re.search(r'"isAccessibleForFree"\s*:\s*"?false', page, re.I):
                 text = full_story_text(page)
                 if text:

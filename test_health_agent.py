@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import health_agent
+import health_bridge
 import health_discovery as discovery
 import health_review
 import health_state
@@ -161,6 +162,39 @@ class FullTextTests(unittest.TestCase):
     def test_paywall_stays_summary(self):
         got = enrich(row(), Fake({"news/a": b'{"isAccessibleForFree": false}'}))
         self.assertEqual(got["content_level"], "summary")
+
+    def sitemap_row(self, page, path="lab/research/project-hope"):
+        found = row(discovery_method="sitemap", content="", content_level="headline", date_proven=False,
+                    link="https://example.org/" + path, source_published_at=NOW.isoformat())
+        return enrich(found, Fake({"example.org": page.encode()}))
+
+    def test_changed_page_without_publication_date_is_not_news(self):
+        body = "<article>" + "<p>" + "The lab studies child health in many places. " * 12 + "</p></article>"
+        old = '<meta property="article:published_time" content="2019-02-01T00:00:00Z">'
+        for page in (body, old + body):
+            got = self.sitemap_row(page)
+            self.assertEqual((got.get("not_news"), got["content"]), (True, ""))
+        # A news address stands in for a missing date, never for an old one.
+        self.assertFalse(self.sitemap_row(body, "news/2026/measles-campaign-begins").get("not_news"))
+        self.assertTrue(self.sitemap_row(old + body, "news/measles-campaign-begins").get("not_news"))
+
+    def test_changed_page_with_recent_publication_date_is_news(self):
+        day = (NOW - timedelta(days=2)).isoformat()
+        body = "<article>" + "<p>" + "The lab studies child health in many places. " * 12 + "</p></article>"
+        for head in (f'<meta property="article:published_time" content="{day}">',
+                     f'<script type="application/ld+json">{{"@type":"NewsArticle","datePublished":"{day}"}}</script>'):
+            got = self.sitemap_row(head + body)
+            self.assertFalse(got.get("not_news"))
+            self.assertEqual(got["source_published_at"], day)
+
+    def test_page_that_is_not_news_never_reaches_newsagent(self):
+        state = {}
+        ident = health_state.add_item(state, row(discovery_method="sitemap", content="", date_proven=False,
+                                                 link="https://example.org/lab/project-hope"), NOW)
+        store = type("Store", (), {"state": state})()
+        health_agent.enrich_pending(store, Fake({"project-hope": b"<p>About</p>"}), float("inf"), 5)
+        self.assertEqual(state["health_items"][ident]["review_status"], "rejected")
+        self.assertEqual(health_bridge.candidates(state, set(), []), [])
 
     def test_retraction_fails_closed(self):
         self.assertIsNone(retraction_status(row(doi="10.1/x"), Fake({})))
